@@ -65,6 +65,7 @@ _STATIC_NAV_STANDALONE = [
     ("pet", "Pet", "pet"),
     ("burp", "BURP", "burp"),
     ("report", "Report", "report"),
+    ("subnettools/", "SubnetTools", "subnettools"),
 ]
 
 
@@ -555,6 +556,22 @@ applyReportStyleTo(_rpEl, null);
 
 
 # ---------------------------------------------------------------------------
+# Static SubnetTools page (IP Tools — subnet calculator integrato via iframe)
+# ---------------------------------------------------------------------------
+def _subnettools_raw() -> str:
+    f = PROJECT_ROOT / "assets" / "subnettools.html"
+    return f.read_text(encoding="utf-8", errors="replace")
+
+
+def _page_subnettools_static() -> str:
+    body = f"""<div style="padding:0;height:calc(100vh - 49px);display:flex;flex-direction:column">
+<iframe src="{BASE}subnettools/raw.html" title="SubnetTools"
+  style="flex:1;width:100%;border:0;background:#fff"></iframe>
+</div>"""
+    return _base_html_static("SubnetTools", body, active="subnettools")
+
+
+# ---------------------------------------------------------------------------
 # Static search results page (client-side JS)
 # ---------------------------------------------------------------------------
 def _page_search_static() -> str:
@@ -747,13 +764,18 @@ def build():
     _write(out / "report" / "index.html", _page_report_static())
     print("  ✓ report/")
 
+    # SubnetTools
+    _write(out / "subnettools" / "index.html", _page_subnettools_static())
+    _write(out / "subnettools" / "raw.html", _subnettools_raw())
+    print("  ✓ subnettools/")
+
     # Search
     _write(out / "search" / "index.html", _page_search_static())
     index = _build_search_index()
     _write(out / "search-index.json", json.dumps(index, ensure_ascii=False))
     print(f"  ✓ search/ (index: {len(index)} docs)")
 
-    total = 2 + (1 + len(notes)) + (1 + len(vulns)) + (1 + len(tools)) + 2 + 1 + 1
+    total = 2 + (1 + len(notes)) + (1 + len(vulns)) + (1 + len(tools)) + 2 + 1 + 1 + 2
     print(f"\nDone! {total} HTML files + search-index.json")
     print(f"Preview: python3 -m http.server -d site 8080")
 

@@ -220,8 +220,12 @@ if ($hotfixes.Count -gt 0) {
         }
     } catch {}
 } else {
-    Hi "No hotfixes found - system may be unpatchable/unpatched!"
-    Rec "[PRIVESC] Zero hotfixes -> try kernel exploits matching build number"
+    if ($os) {
+        Hi "No hotfixes found - system may be unpatchable/unpatched!"
+        Rec "[PRIVESC] Zero hotfixes -> try kernel exploits matching build number"
+    } else {
+        Warn "WMI unavailable - cannot check patch level"
+    }
 }
 
 # ── CURRENT USER & PRIVILEGES ────────────────────────────────
@@ -748,28 +752,115 @@ foreach ($wr in $webRoots) {
 }
 
 # Interesting files in user profiles
-Section "INTERESTING FILES (user profiles)"
+Section "SUSPICIOUS FILES - CONTENT RECON"
 
-$patterns = @("*.kdbx", "*.kdb", "*passw*.txt", "*passw*.xls", "*passw*.doc", "*cred*.txt", "*.pem", "*.ppk", "id_rsa", "*.ovpn", "unattend.xml", "*.vmdk")
-$foundFiles = 0
-try {
-    $searchRoots = @("C:\Users")
-    if (Test-Path "C:\xampp") { $searchRoots += "C:\xampp" }
-    foreach ($root in $searchRoots) {
-        foreach ($pat in $patterns) {
-            if ($foundFiles -ge 40) { break }
-            $hits = @(Get-ChildItem $root -Recurse -Filter $pat -ErrorAction SilentlyContinue | Select-Object -First 10)
-            foreach ($f in $hits) {
-                $foundFiles++
-                if ($pat -match "kdb|ppk|id_rsa|pem") {
-                    Hi "$($f.FullName)"
-                    Rec "[CREDS] $($f.FullName) -> key/credential database file, exfil and crack offline"
-                } else { Warn "$($f.FullName)" }
+# File di testo in cui cercare keyword nel contenuto
+$textExts = @('.txt','.ini','.xml','.config','.conf','.cfg','.ps1','.bat','.cmd','.vbs','.yml','.yaml','.json','.env','.csv','.rdp','.sql','.php','.aspx','.asp','.log','.properties','.inf','.reg')
+# File binari interessanti (key/db/disk) - solo segnalazione, no preview
+$binExts  = @('.kdbx','.kdb','.ppk','.pem','.key','.pfx','.p12','.sqlite','.db','.mdb','.vmdk','.vhd','.vhdx','.ovpn')
+# Nome file sospetto
+$nameRx   = '(?i)(passw|pwd|cred|secret|token|login|unattend|sysprep|keepass|id_rsa|htpasswd|wp-config|sitemanager|confCons|web\.config|\.env|vnc|backup)'
+# Keyword nel contenuto (credential-oriented, basso rumore)
+$contRx   = '(?i)(passw|passwd|<Pass>|pwd\s*[:=]|creden|secret|token|api[_-]?key|connectionstring|BEGIN [A-Z ]*PRIVATE KEY|authorization:\s*basic)'
+
+$scanRoots = @("C:\Users", "C:\Documents and Settings", "C:\inetpub", "C:\xampp", "C:\wamp", "C:\ProgramData", "C:\Scripts", "C:\Tools", "C:\Backup", "C:\Temp", "C:\WebServer")
+$excludeRx = '\\AppData\\(Local|LocalLow)\\|\\(INetCache|INetCookies|Code Cache)\\'
+
+$maxSize = 1048576   # 1 MB
+$maxScan = 8000
+$maxHits = 60
+$scanned = 0
+$hits    = 0
+$stopAll = $false
+
+function Show-FilePreview {
+    param([string]$Path, [string]$ContRx)
+    try {
+        $pm = @(Select-String -Path $Path -Pattern $ContRx -ErrorAction Stop | Select-Object -First 5)
+        if ($pm.Count -gt 0) {
+            foreach ($m in $pm) {
+                $t = $m.Line.Trim()
+                if ($t.Length -gt 160) { $t = $t.Substring(0,160) + "..." }
+                Line "L$($m.LineNumber)| $t"
+            }
+        } else {
+            $head = @(Get-Content $Path -TotalCount 4 -ErrorAction Stop)
+            foreach ($hl in $head) {
+                $t = "$hl".Trim()
+                if ($t.Length -gt 160) { $t = $t.Substring(0,160) + "..." }
+                if ($t) { Line "| $t" }
             }
         }
+    } catch {}
+}
+
+function Scan-SuspiciousFile {
+    param([object]$File)
+    $ext = ""
+    try { $ext = $File.Extension.ToLower() } catch {}
+    $isText = $textExts -contains $ext
+    $isBin  = $binExts -contains $ext
+    $nameHit = ($File.Name -match $nameRx)
+
+    if ($isBin) {
+        $script:reconHits++
+        Hi "KEY/DB/DISK FILE: $($File.FullName) ($($File.Length) bytes)"
+        Rec "[CREDS] $($File.FullName) -> key/database/disk file, exfil and crack offline (keepass2john, pfx2john, puttygen...)"
+        return
+    }
+    if (-not $isText) { return }
+    if ($nameHit) {
+        $script:reconHits++
+        Hi "SUSPICIOUS FILE: $($File.FullName)"
+        Show-FilePreview $File.FullName $contRx
+        Rec "[CREDS] Suspicious file $($File.FullName) -> review full content for credentials"
+        return
+    }
+    # content-based detection su file con nome innocuo
+    $cm = @(Select-String -Path $File.FullName -Pattern $contRx -ErrorAction SilentlyContinue | Select-Object -First 5)
+    if ($cm.Count -gt 0) {
+        $script:reconHits++
+        Hi "CONTENT MATCH: $($File.FullName)"
+        foreach ($m in $cm) {
+            $t = $m.Line.Trim()
+            if ($t.Length -gt 160) { $t = $t.Substring(0,160) + "..." }
+            Line "L$($m.LineNumber)| $t"
+        }
+        Rec "[CREDS] $($File.FullName) contains credential keywords -> exfil and review"
+    }
+}
+
+$script:reconHits = 0
+
+# File in C:\ (livello radice - spesso loot su box custom)
+try {
+    $rootFiles = @(Get-ChildItem "C:\" -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer -and $_.Length -lt $maxSize })
+    foreach ($f in $rootFiles) {
+        $scanned++
+        if ($script:reconHits -ge $maxHits) { $stopAll = $true; break }
+        Scan-SuspiciousFile $f
     }
 } catch {}
-if ($foundFiles -eq 0) { Info "No interesting files found in quick sweep" }
+
+foreach ($root in $scanRoots) {
+    if ($stopAll) { break }
+    if (-not (Test-Path $root -ErrorAction SilentlyContinue)) { continue }
+    $files = @()
+    try {
+        $files = @(Get-ChildItem $root -Recurse -ErrorAction SilentlyContinue | Where-Object {
+            -not $_.PSIsContainer -and $_.Length -lt $maxSize -and $_.FullName -notmatch $excludeRx
+        })
+    } catch { continue }
+    foreach ($f in $files) {
+        $scanned++
+        if ($scanned -gt $maxScan -or $script:reconHits -ge $maxHits) { $stopAll = $true; break }
+        Scan-SuspiciousFile $f
+    }
+}
+
+Info "Files scanned: $scanned  |  suspicious hits: $script:reconHits  (caps: $maxScan files / $maxHits hits)"
+if ($script:reconHits -eq 0) { Info "No suspicious files found" }
+if ($script:reconHits -ge $maxHits) { Warn "Hit cap reached - re-run manually on specific dirs for full coverage" }
 
 # ── PATH HIJACKING ───────────────────────────────────────────
 Section "PATH - WRITABLE DIRECTORIES (hijack)"
@@ -836,11 +927,11 @@ foreach ($t in $toolNames) {
 Section "RECOMMENDATIONS"
 
 if ($script:Recs.Count -gt 0) {
-    $privesc = @($script:Recs | Where-Object { $_ -like "[PRIVESC]*" })
-    $creds   = @($script:Recs | Where-Object { $_ -like "[CREDS]*" })
-    $enum    = @($script:Recs | Where-Object { $_ -like "[ENUM]*" })
-    $evasion = @($script:Recs | Where-Object { $_ -like "[EVASION]*" })
-    $lateral = @($script:Recs | Where-Object { $_ -like "[LATERAL]*" })
+    $privesc = @($script:Recs | Where-Object { $_.StartsWith("[PRIVESC]") })
+    $creds   = @($script:Recs | Where-Object { $_.StartsWith("[CREDS]") })
+    $enum    = @($script:Recs | Where-Object { $_.StartsWith("[ENUM]") })
+    $evasion = @($script:Recs | Where-Object { $_.StartsWith("[EVASION]") })
+    $lateral = @($script:Recs | Where-Object { $_.StartsWith("[LATERAL]") })
 
     Emit "  Privilege Escalation vectors: $($privesc.Count)" "Red"
     Emit "  Credentials leads: $($creds.Count)" "Red"
