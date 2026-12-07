@@ -815,7 +815,9 @@ font-size:10px;padding:2px 10px;cursor:pointer;font-family:inherit;letter-spacin
 .dc-os-toggle button:hover{color:var(--accent)}
 .dc-os-toggle button.active{background:var(--accent);color:var(--bg);font-weight:700}
 .dc-os-toggle img.os-icon,.fcmd-os img.os-icon{width:14px;height:14px;vertical-align:-2px;margin-right:3px}
-.dc-os-toggle img.os-icon{width:15px;height:15px}
+.fcmd-os img.os-icon{filter:brightness(0) invert(75%)}
+.dc-os-toggle img.os-icon{width:16px;height:16px;margin-right:0;filter:brightness(0) invert(75%)}
+.dc-os-toggle button.active img.os-icon{filter:brightness(0) invert(45%) sepia(90%) saturate(800%) hue-rotate(195deg) brightness(1.15)}
 .dc-win-note{color:var(--text2);font-size:12px;background:var(--bg);
 border:1px dashed var(--border);border-radius:4px;padding:8px 12px;margin-bottom:6px}
 .dc-fname{font-weight:600;color:var(--accent)}
@@ -1764,8 +1766,8 @@ def _page_static_list() -> str:
 <div class="dc-header" style="padding:0;border:0;margin-bottom:6px">
 <div class="fname">{ename}</div>
 <span class="dc-os-toggle" title="Cambia OS target">
-<button class="active" onclick="slOsSwitch(this,'lin')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN"> LIN</button>
-<button onclick="slOsSwitch(this,'win')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN"> WIN</button></span>
+<button class="active" onclick="slOsSwitch(this,'lin')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN" title="LIN"></button>
+<button onclick="slOsSwitch(this,'win')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN" title="WIN"></button></span>
 </div>
 <div class="dc-lin">{_copy_line("linux", cmd)}</div>
 <div class="dc-win" style="display:none">{win_html}</div></div>
@@ -4608,8 +4610,8 @@ def _page_delivery() -> str:
         lin_cls = ' class="active"' if active == "lin" else ""
         win_cls = ' class="active"' if active == "win" else ""
         return ('<span class="dc-os-toggle" title="Cambia OS target">'
-                f'<button{lin_cls} onclick="slOsSwitch(this,\'lin\')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN"> LIN</button>'
-                f'<button{win_cls} onclick="slOsSwitch(this,\'win\')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN"> WIN</button></span>')
+                f'<button{lin_cls} onclick="slOsSwitch(this,\'lin\')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN" title="LIN"></button>'
+                f'<button{win_cls} onclick="slOsSwitch(this,\'win\')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN" title="WIN"></button></span>')
 
     ep_cards = ""
     # (endpoint, titolo, descrizione, cmd linux, prereq linux, [cmd windows], prereq windows)
@@ -4826,8 +4828,8 @@ wsUpdate();
 {enum_cards}
 <h3 style="margin:24px 0 12px;color:var(--text);display:flex;align-items:center">File statici ({len(files)})
 <span class="dc-os-toggle" style="margin-left:auto" title="Cambia OS target">
-<button class="active" onclick="slOsSwitchAll(this,'lin')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN"> LIN</button>
-<button onclick="slOsSwitchAll(this,'win')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN"> WIN</button></span></h3>
+<button class="active" onclick="slOsSwitchAll(this,'lin')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN" title="LIN"></button>
+<button onclick="slOsSwitchAll(this,'win')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN" title="WIN"></button></span></h3>
 <div class="table-scroll">
 <table class="log-table" style="font-size:13px">
 <thead><tr><th>File</th><th style="width:80px">Size</th><th>Comando di attivazione</th></tr></thead>
