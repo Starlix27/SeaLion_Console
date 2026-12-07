@@ -817,7 +817,7 @@ font-size:10px;padding:2px 10px;cursor:pointer;font-family:inherit;letter-spacin
 .dc-os-toggle img.os-icon,.fcmd-os img.os-icon{width:14px;height:14px;vertical-align:-2px;margin-right:3px}
 .fcmd-os img.os-icon{filter:brightness(0) invert(75%)}
 .dc-os-toggle img.os-icon{width:16px;height:16px;margin-right:0;filter:brightness(0) invert(75%)}
-.dc-os-toggle button.active img.os-icon{filter:brightness(0) invert(45%) sepia(90%) saturate(800%) hue-rotate(195deg) brightness(1.15)}
+.dc-os-toggle button.active img.os-icon{filter:brightness(0)}
 .dc-win-note{color:var(--text2);font-size:12px;background:var(--bg);
 border:1px dashed var(--border);border-radius:4px;padding:8px 12px;margin-bottom:6px}
 .dc-fname{font-weight:600;color:var(--accent)}
