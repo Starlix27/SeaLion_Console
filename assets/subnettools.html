@@ -145,7 +145,7 @@ function getCIDRFromInput(i){
             if(nm_cidr==null) return null;
             return [i+"/"+nm_cidr, ip.kind(), window.ipaddr.parseCIDR(i+"/"+nm_cidr),false]
         }catch(e){
-            console.log(e)
+            console.debug(e)
             return null;
         }
     }
@@ -676,7 +676,9 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
     });
 </script>
 <script>
-    navigator.serviceWorker.register("swcacher.sw.js",{"updateViaCache":"all"})
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("swcacher.sw.js",{"updateViaCache":"all"}).catch(function(){});
+    }
 
     // Computes the number of 1-bits in a byte
     // Source: http://www.hackersdelight.org/hdcodetxt/pop.c.txt
@@ -848,7 +850,7 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
             }
             return new this(octets);
         } catch (e) {
-            console.log(e)
+            console.debug(e)
             throw new Error('ipaddr: the address does not have IPv6 CIDR format');
         }
     };
@@ -869,7 +871,7 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
             }
             return new this(octets);
         } catch (e) {
-            console.log(e)
+            console.debug(e)
             throw new Error('ipaddr: the address does not have IPv6 CIDR format');
         }
     };

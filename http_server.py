@@ -889,7 +889,7 @@ vertical-align:top;word-break:break-all}
 """
 
 _JS_MARKED = "https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"
-_JS_HLJS = "https://cdn.jsdelivr.net/npm/highlight.js@11/lib/highlight.min.js"
+_JS_HLJS = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"
 _CSS_HLJS = "https://cdn.jsdelivr.net/npm/highlight.js@11/styles/github-dark.min.css"
 
 
