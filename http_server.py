@@ -814,6 +814,8 @@ border-radius:12px;overflow:hidden;flex-shrink:0;align-self:flex-start}
 font-size:10px;padding:2px 10px;cursor:pointer;font-family:inherit;letter-spacing:.5px}
 .dc-os-toggle button:hover{color:var(--accent)}
 .dc-os-toggle button.active{background:var(--accent);color:var(--bg);font-weight:700}
+.dc-os-toggle img.os-icon,.fcmd-os img.os-icon{width:14px;height:14px;vertical-align:-2px;margin-right:3px}
+.dc-os-toggle img.os-icon{width:15px;height:15px}
 .dc-win-note{color:var(--text2);font-size:12px;background:var(--bg);
 border:1px dashed var(--border);border-radius:4px;padding:8px 12px;margin-bottom:6px}
 .dc-fname{font-weight:600;color:var(--accent)}
@@ -1705,14 +1707,32 @@ def _dl_cmds(base: str, name: str) -> tuple[str, list[str]]:
     return lin, win
 
 
+def _os_badge(os_label: str) -> str:
+    """Badge OS con icona png (linux/win) al posto del testo."""
+    key = os_label.lower()
+    if key.startswith("win"):
+        return '<img class="os-icon" src="/assets/windows_icon.png" alt="WIN" title="Windows">'
+    return '<img class="os-icon" src="/assets/linux_icon.png" alt="LIN" title="Linux">'
+
+
 def _copy_line(os_label: str, cmd: str) -> str:
     """Riga di comando cliccabile (click = copia) con bottone 📋 dedicato."""
     raw = html.escape(cmd, quote=True)
-    return (f'<div class="fcmd"><span class="fcmd-os">{os_label}</span> '
+    return (f'<div class="fcmd"><span class="fcmd-os">{_os_badge(os_label)}</span> '
             f'<span class="copyable" data-copy="{raw}" title="Clicca per copiare">'
             f'{html.escape(cmd)}</span>'
             f'<button class="copy-btn" data-copy="{raw}" '
             f'title="Copia il comando">📋 copia</button></div>')
+
+def _prereq_html(prereq: str) -> str:
+    """Rende cliccabili i <code> nei prerequisiti: click = copia il comando."""
+    import re
+    def _mk(m):
+        inner = m.group(1)
+        raw = html.escape(html.unescape(inner), quote=True)
+        return (f'<code class="copyable" data-copy="{raw}" '
+                f'title="Clicca per copiare" style="cursor:pointer">{inner}</code>')
+    return re.sub(r"<code>(.*?)</code>", _mk, prereq)
 
 
 def _page_static_list() -> str:
@@ -1744,8 +1764,8 @@ def _page_static_list() -> str:
 <div class="dc-header" style="padding:0;border:0;margin-bottom:6px">
 <div class="fname">{ename}</div>
 <span class="dc-os-toggle" title="Cambia OS target">
-<button class="active" onclick="slOsSwitch(this,'lin')">🐧 LIN</button>
-<button onclick="slOsSwitch(this,'win')">⊞ WIN</button></span>
+<button class="active" onclick="slOsSwitch(this,'lin')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN"> LIN</button>
+<button onclick="slOsSwitch(this,'win')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN"> WIN</button></span>
 </div>
 <div class="dc-lin">{_copy_line("linux", cmd)}</div>
 <div class="dc-win" style="display:none">{win_html}</div></div>
@@ -4588,8 +4608,8 @@ def _page_delivery() -> str:
         lin_cls = ' class="active"' if active == "lin" else ""
         win_cls = ' class="active"' if active == "win" else ""
         return ('<span class="dc-os-toggle" title="Cambia OS target">'
-                f'<button{lin_cls} onclick="slOsSwitch(this,\'lin\')">🐧 LIN</button>'
-                f'<button{win_cls} onclick="slOsSwitch(this,\'win\')">⊞ WIN</button></span>')
+                f'<button{lin_cls} onclick="slOsSwitch(this,\'lin\')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN"> LIN</button>'
+                f'<button{win_cls} onclick="slOsSwitch(this,\'win\')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN"> WIN</button></span>')
 
     ep_cards = ""
     # (endpoint, titolo, descrizione, cmd linux, prereq linux, [cmd windows], prereq windows)
@@ -4648,10 +4668,10 @@ def _page_delivery() -> str:
 <div class="dc-desc">{desc}</div>
 <div class="dc-lin">
 {_cmd_row(curl_cmd)}
-<div class="dc-prereq">{prereq}</div>
+<div class="dc-prereq">{_prereq_html(prereq)}</div>
 </div>
 <div class="dc-win" style="display:none">
-{win_body}<div class="dc-prereq">{win_prereq}</div>
+{win_body}<div class="dc-prereq">{_prereq_html(win_prereq)}</div>
 </div>
 </div>\n"""
 
@@ -4671,10 +4691,10 @@ def _page_delivery() -> str:
 <div class="dc-desc">{desc}</div>
 <div class="dc-lin"{lin_style}>
 {lin_body}
-<div class="dc-prereq">{prereq}</div>
+<div class="dc-prereq">{_prereq_html(prereq)}</div>
 </div>
 <div class="dc-win"{win_style}>
-{win_body}<div class="dc-prereq">{win_prereq}</div>
+{win_body}<div class="dc-prereq">{_prereq_html(win_prereq)}</div>
 </div>
 </div>\n"""
 
@@ -4700,7 +4720,7 @@ def _page_delivery() -> str:
 <button onclick="wsDownload()" style="background:var(--surface);color:var(--accent);border:1px solid var(--border);border-radius:4px;padding:5px 14px;font-size:12px;cursor:pointer">⬇ Scarica</button>
 </div>
 <div class="dc-cmd"><code id="ws-url" class="copyable" onclick="slCopy(this.textContent)" title="Clicca per copiare"></code><button class="copy-btn" onclick="slCopy(document.getElementById('ws-url').textContent)" title="Copia il comando">📋 copia</button></div>
-<div class="dc-prereq">Prerequisito: <code>socat file:$(tty),raw,echo=0 tcp-listen:{_lport}</code></div>
+<div class="dc-prereq">{_prereq_html(f"Prerequisito: <code>socat file:$(tty),raw,echo=0 tcp-listen:{_lport}</code>")}</div>
 </div>
 <script>
 function wsUpdate(){{
@@ -4806,8 +4826,8 @@ wsUpdate();
 {enum_cards}
 <h3 style="margin:24px 0 12px;color:var(--text);display:flex;align-items:center">File statici ({len(files)})
 <span class="dc-os-toggle" style="margin-left:auto" title="Cambia OS target">
-<button class="active" onclick="slOsSwitchAll(this,'lin')">🐧 LIN</button>
-<button onclick="slOsSwitchAll(this,'win')">⊞ WIN</button></span></h3>
+<button class="active" onclick="slOsSwitchAll(this,'lin')"><img class="os-icon" src="/assets/linux_icon.png" alt="LIN"> LIN</button>
+<button onclick="slOsSwitchAll(this,'win')"><img class="os-icon" src="/assets/windows_icon.png" alt="WIN"> WIN</button></span></h3>
 <div class="table-scroll">
 <table class="log-table" style="font-size:13px">
 <thead><tr><th>File</th><th style="width:80px">Size</th><th>Comando di attivazione</th></tr></thead>
@@ -5171,6 +5191,12 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.send_error(403)
             else:
                 self._send_html(_page_static_edit(name))
+        elif path.startswith("/assets/"):
+            name = path[8:]
+            if ".." in name or "/" in name:
+                self.send_error(403)
+            else:
+                self._serve_asset(name)
         elif path.startswith("/static/"):
             name = path[8:]
             if ".." in name or "/" in name:
@@ -5317,6 +5343,25 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _serve_asset(self, name: str) -> None:
+        """Serve un file da assets/ (icone UI) con il MIME corretto."""
+        import mimetypes
+        target = PROJECT_ROOT / "assets" / name
+        if not target.is_file():
+            self.send_error(404)
+            return
+        try:
+            data = target.read_bytes()
+        except OSError:
+            self.send_error(500)
+            return
+        ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
