@@ -912,7 +912,7 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">IP/CIDR</span>
                 </div>
-                <input id="inputcidr" type="text" class="form-control result-box" onkeyup='calccidr(this)' aria-describedby="basic-addon1">
+                <input id="inputcidr" type="text" class="form-control result-box" onkeyup='calccidr(this)' aria-describedby="basic-addon1" placeholder="es. 192.168.1.0/24 oppure 2001:db8::/32">
             </div>
         </div>
         <div class="row data-row">
@@ -947,7 +947,7 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">IP/rDNS</span>
                 </div>
-                <input id="inputrdns" type="text" class="form-control result-box" onkeyup='calcrdns(this)' aria-describedby="basic-addon1">
+                <input id="inputrdns" type="text" class="form-control result-box" onkeyup='calcrdns(this)' aria-describedby="basic-addon1" placeholder="es. 8.8.8.8 oppure 8.8.8.8.in-addr.arpa">
             </div>
         </div>
         <div class="row data-row">
@@ -963,7 +963,7 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">IP/Number</span>
                 </div>
-                <input id="inputnum" type="text" class="form-control result-box" onkeyup='calcnum(this)' aria-describedby="basic-addon1">
+                <input id="inputnum" type="text" class="form-control result-box" onkeyup='calcnum(this)' aria-describedby="basic-addon1" placeholder="es. 16909060, 0x01020304 o 0b1010">
             </div>
         </div>
         <div class="row data-row">
@@ -991,7 +991,7 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">CIDR Prefix</span>
                 </div>
-                <input id="inputsubscidr" type="text" class="form-control result-box" onkeyup='calcsubnetlist(this,false)' aria-describedby="basic-addon1">
+                <input id="inputsubscidr" type="text" class="form-control result-box" onkeyup='calcsubnetlist(this,false)' aria-describedby="basic-addon1" placeholder="es. 10.0.0.0/8 (rete da suddividere)">
             </div>
             <div class="input-group col-12 col-sm-6">
                 <div class="input-group-prepend">
@@ -1013,7 +1013,7 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">CIDR Prefix</span>
                 </div>
-                <input id="inputsubtblcidr" type="text" class="form-control result-box" onkeyup='calcsubnettable(this)' aria-describedby="basic-addon1">
+                <input id="inputsubtblcidr" type="text" class="form-control result-box" onkeyup='calcsubnettable(this)' aria-describedby="basic-addon1" placeholder="es. 192.168.0.0/24">
             </div>
             <div class="input-group col-3">
                 <button class="btn btn-secondary btn-sm col-12" onclick='clearsubnettable()'>Reset</button>
@@ -1028,13 +1028,13 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">First IP</span>
                 </div>
-                <input id="inputcidr-firstip" type="text" class="form-control result-box" onkeyup='calcrange(this)' aria-describedby="basic-addon1">
+                <input id="inputcidr-firstip" type="text" class="form-control result-box" onkeyup='calcrange(this)' aria-describedby="basic-addon1" placeholder="es. 192.168.1.1">
             </div>
             <div class="input-group col-12 col-sm-6">
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">Last IP</span>
                 </div>
-                <input id="inputcidr-lastip" type="text" class="form-control result-box" onkeyup='calcrange(this)' aria-describedby="basic-addon1">
+                <input id="inputcidr-lastip" type="text" class="form-control result-box" onkeyup='calcrange(this)' aria-describedby="basic-addon1" placeholder="es. 192.168.1.254">
             </div>
         </div>
         <div class="row data-row">
@@ -1050,13 +1050,13 @@ var bigInt=function(t){"use strict";var e=1e7,r=9007199254740992,o=f(r),n="01234
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon1">mbps</span>
                 </div>
-                <input id="inputmbps-rate" type="text" class="form-control result-box" onkeyup='calcmbps(this,true)' aria-describedby="basic-addon1">
+                <input id="inputmbps-rate" type="text" class="form-control result-box" onkeyup='calcmbps(this,true)' aria-describedby="basic-addon1" placeholder="es. 100 (Mbps)">
             </div>
             <div class="input-group col-12 col-sm-6">
                 <div class="input-group-prepend">
                 <span class="input-group-text result-box" id="basic-addon2">GB/mo</span>
                 </div>
-                <input id="inputmbps-gb" type="text" class="form-control result-box" onkeyup='calcmbps(this,false)' aria-describedby="basic-addon2">
+                <input id="inputmbps-gb" type="text" class="form-control result-box" onkeyup='calcmbps(this,false)' aria-describedby="basic-addon2" placeholder="es. 500 (GB al mese)">
             </div>
         </div>
     </div>

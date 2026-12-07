@@ -68,6 +68,13 @@ class ReconPlugin(ConsolePlugin):
         return p
 
     def run(self, args: argparse.Namespace, state: ConsoleState) -> int:
+        # Scan reale (target presente, non help/info/report): verifica le
+        # dipendenze e propone l'installazione di quelle mancanti.
+        target = getattr(args, "target", None)
+        if (target and target.lower() not in {"help", "report", "list"}
+                and not getattr(args, "info", False)):
+            from core.deps import ensure_feature_deps
+            ensure_feature_deps("recon")
         return _handler("lib.recon", "cmd_recon")(args, state)
 
 
