@@ -23,13 +23,22 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core.logging_setup import get_logger, setup_logging
-from core.models import ConsoleState, find_tool
-from core.paths import APP_NAME, PROJECT_ROOT, REPO_RAW, REPO_URL, VERSION, version_hash
+from core.models import ConsoleState, find_tool, normalize
+from core.paths import (APP_NAME, GIF_FILE, PET_FILE, PROJECT_ROOT, REPO_RAW,
+                        REPO_URL, VERSION, version_hash)
 from core.plugin import PluginRegistry, load_plugins
-from core.ui import (_play_ctrlc_gif, _print_web_link, _smart_input,
-                     print_banner, print_sealsay, set_completable)
+from core.ui import (_paged_print, _play_ctrlc_gif, _print_web_link,
+                     _smart_input, print_banner, print_sealsay,
+                     render_markdown, set_completable)
 
 log = get_logger("sealion")
+
+# ---------------------------------------------------------------------------
+# Compatibilità con i moduli legacy in lib/ e tool/, che importano nomi da
+# 'sealion' (ex monolite). I simboli sopra sono già stati re-esportati;
+# qui aggiungiamo quelli definiti nei plugin.
+# ---------------------------------------------------------------------------
+from plugins.tools import run_install  # noqa: F401  (lib.gtfobins, lib.ctfwr)
 
 # Registry globale dei plugin (caricati una sola volta).
 REGISTRY = PluginRegistry()
