@@ -37,6 +37,47 @@ from http_server import set_port as _set_port
 from sealion import normalize, render_markdown, _paged_print
 
 
+def _maybe_autofetch() -> None:
+    """All'avvio del server: se mancano file del catalogo in static/,
+    propone di scaricare SOLO i file mancanti (mai --force, così non
+    riscarica ciò che è già presente). Non fallisce mai: il server resta
+    attivo comunque."""
+    try:
+        import os
+        from http_server import STATIC_ROOT, TOOL_CATALOG, fetch_tools
+    except Exception:
+        return
+
+    try:
+        missing = [e["name"] for e in TOOL_CATALOG
+                   if not (STATIC_ROOT / e["name"]).exists()]
+    except Exception:
+        return
+    if not missing:
+        return
+
+    print(f"  \033[93m[serve]\033[0m {len(missing)} tool mancanti in static/: "
+          f"{', '.join(missing)}")
+
+    # autofetch non interattivo con SEALION_AUTO_FETCH=1
+    if os.environ.get("SEALION_AUTO_FETCH"):
+        print(fetch_tools(force=False))
+        return
+
+    if sys.stdin.isatty():
+        try:
+            ans = input("  Scaricare ora i tool mancanti da GitHub? [s/N] "
+                        ).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            ans = ""
+        if ans in {"s", "si", "sì", "y", "yes"}:
+            print(fetch_tools(force=False))
+        else:
+            print("  Puoi scaricarli in seguito con: \033[93mserve fetch\033[0m")
+    else:
+        print("  Scaricali con: \033[93mserve fetch\033[0m")
+
+
 def _autostart_server() -> None:
     """Ask for network interface and start the HTTP server automatically."""
     ifaces = _serve_discover_interfaces()
@@ -68,6 +109,7 @@ def _autostart_server() -> None:
     for line in result.splitlines():
         print(f"  {line}")
     print()
+    _maybe_autofetch()
 
 
 def _serve_help_main() -> None:
@@ -401,6 +443,7 @@ def cmd_serve(args: argparse.Namespace, state=None) -> int:
                     print(f"  Inserisci un numero da 1 a {len(ifaces)}.")
 
         print(_serve_start(port=port, lhost=lhost, lport=lport))
+        _maybe_autofetch()
         return 0
     if action in {"off", "stop"}:
         print(_serve_stop())
