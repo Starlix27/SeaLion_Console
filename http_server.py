@@ -1739,8 +1739,16 @@ def _page_static_list() -> str:
         cmd, win_cmds = _dl_cmds(base, name)
         ename = html.escape(name)
         win_html = "".join(_copy_line("win", w) for w in win_cmds)
-        cards += f"""<div class="file-card">
-<div style="min-width:0;flex:1"><div class="fname">{ename}</div>{_copy_line("linux", cmd)}{win_html}</div>
+        cards += f"""<div class="file-card delivery-card">
+<div style="min-width:0;flex:1">
+<div class="dc-header" style="padding:0;border:0;margin-bottom:6px">
+<div class="fname">{ename}</div>
+<span class="dc-os-toggle" title="Cambia OS target">
+<button class="active" onclick="slOsSwitch(this,'lin')">🐧 LIN</button>
+<button onclick="slOsSwitch(this,'win')">⊞ WIN</button></span>
+</div>
+<div class="dc-lin">{_copy_line("linux", cmd)}</div>
+<div class="dc-win" style="display:none">{win_html}</div></div>
 <div class="fsize" style="margin:0 12px">{label}</div>
 <div class="actions">
 <a class="btn" href="/static/edit/{ename}">Apri</a>
@@ -1788,6 +1796,13 @@ def _page_static_list() -> str:
 </div>
 
 <script>
+function slOsSwitch(btn,os){{
+  var card=btn.closest('.delivery-card');
+  card.querySelectorAll('.dc-os-toggle button').forEach(function(b){{b.classList.remove('active');}});
+  btn.classList.add('active');
+  card.querySelectorAll('.dc-lin').forEach(function(e){{e.style.display=(os==='lin')?'':'none';}});
+  card.querySelectorAll('.dc-win').forEach(function(e){{e.style.display=(os==='win')?'':'none';}});
+}}
 function openModal(id){{document.getElementById('modal-'+id).classList.add('open');}}
 function closeModals(){{document.querySelectorAll('.modal-overlay').forEach(m=>m.classList.remove('open'));}}
 document.querySelectorAll('.modal-overlay').forEach(m=>{{
@@ -4737,11 +4752,11 @@ wsUpdate();
         file_rows += f"""<tr>
 <td class="dc-fname">{html.escape(name)}</td>
 <td class="dc-fsize">{label}</td>
-<td class="dc-fcmd">{lin_html}</td>
-<td class="dc-fcmd">{win_html}</td></tr>\n"""
+<td class="dc-fcmd"><div class="dc-lin">{lin_html}</div>
+<div class="dc-win" style="display:none">{win_html}</div></td></tr>\n"""
 
     if not file_rows:
-        file_rows = '<tr><td colspan="4" style="text-align:center;color:var(--text2);padding:20px">Nessun file in static/</td></tr>'
+        file_rows = '<tr><td colspan="3" style="text-align:center;color:var(--text2);padding:20px">Nessun file in static/</td></tr>'
 
     lport_info = (
         f'LHOST: <code>{html.escape(_lhost or "?")}</code> &nbsp;|&nbsp; '
@@ -4789,10 +4804,13 @@ wsUpdate();
 {webshell_card}
 <h3 style="margin:24px 0 12px;color:var(--text)">Enum</h3>
 {enum_cards}
-<h3 style="margin:24px 0 12px;color:var(--text)">File statici ({len(files)})</h3>
+<h3 style="margin:24px 0 12px;color:var(--text);display:flex;align-items:center">File statici ({len(files)})
+<span class="dc-os-toggle" style="margin-left:auto" title="Cambia OS target">
+<button class="active" onclick="slOsSwitchAll(this,'lin')">🐧 LIN</button>
+<button onclick="slOsSwitchAll(this,'win')">⊞ WIN</button></span></h3>
 <div class="table-scroll">
 <table class="log-table" style="font-size:13px">
-<thead><tr><th>File</th><th style="width:80px">Size</th><th>Linux</th><th>Windows</th></tr></thead>
+<thead><tr><th>File</th><th style="width:80px">Size</th><th>Comando di attivazione</th></tr></thead>
 <tbody>{file_rows}</tbody>
 </table>
 </div>
@@ -4807,6 +4825,13 @@ function slOsSwitch(btn,os){{
   btn.classList.add('active');
   card.querySelectorAll('.dc-lin').forEach(function(e){{e.style.display=(os==='lin')?'':'none';}});
   card.querySelectorAll('.dc-win').forEach(function(e){{e.style.display=(os==='win')?'':'none';}});
+}}
+function slOsSwitchAll(btn,os){{
+  btn.closest('.dc-os-toggle').querySelectorAll('button').forEach(function(b){{b.classList.remove('active');}});
+  btn.classList.add('active');
+  var table=btn.closest('h3').nextElementSibling;
+  table.querySelectorAll('.dc-lin').forEach(function(e){{e.style.display=(os==='lin')?'':'none';}});
+  table.querySelectorAll('.dc-win').forEach(function(e){{e.style.display=(os==='win')?'':'none';}});
 }}
 function setLport(){{
   var v=document.getElementById('lport-val').value;
