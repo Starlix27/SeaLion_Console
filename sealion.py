@@ -38,7 +38,7 @@ log = get_logger("sealion")
 # 'sealion' (ex monolite). I simboli sopra sono già stati re-esportati;
 # qui aggiungiamo quelli definiti nei plugin.
 # ---------------------------------------------------------------------------
-from plugins.tools import run_install  # noqa: F401  (lib.gtfobins, lib.ctfwr)
+from plugins.tools import run_install  # noqa: F401  (lib.gtfobins)
 
 # Registry globale dei plugin (caricati una sola volta).
 REGISTRY = PluginRegistry()
@@ -150,9 +150,9 @@ def print_help_text() -> None:
     print("  pivot <azione>     IP tunneling via ligolo-ng (pivot help)")
     print("  catch <azione>     OOB listeners: tcp, dns, ftp, smb (catch help)")
     print("  recon <target>     Reconnaissance automatica (recon help)")
-    print("  ctf-wr -u <url> [fasi]  Pipeline web CTF (ctf-wr -h per la guida)")
     print("  linseal -i         Comandi spiegati per replicare l'enum Linux a mano")
     print("  gtfobins <bin> [fn]  Payload privesc/SUID/sudo offline (install gtfobins)")
+    print("  tools [install]      Web attack tools: dalfox, XSStrike, SSTImap, commix…")
     print("  reconfind <query>  Trova il tool giusto per porta/servizio/task")
     print()
     print("  \033[92;1m— Wordlists\033[0m")
@@ -203,19 +203,17 @@ def run_command(argv: list[str], state: ConsoleState | None = None) -> int:
     """Parsa e dispaccia un comando ai plugin, con isolamento degli errori."""
     from plugins.attack import reorder_recon_args
 
-    # ctf-wr / gtfobins accettano argomenti liberi (REMAINDER)
-    if argv and argv[0] in {"ctf-wr", "gtfobins"}:
-        handler = "cmd_ctf_wr" if argv[0] == "ctf-wr" else "cmd_gtfobins"
-        ns = argparse.Namespace(command=argv[0], args=argv[1:])
+    # gtfobins accetta argomenti liberi (REMAINDER)
+    if argv and argv[0] == "gtfobins":
+        ns = argparse.Namespace(command="gtfobins", args=argv[1:])
         try:
             import importlib
-            module = "lib.ctfwr" if argv[0] == "ctf-wr" else "lib.gtfobins"
-            fn = getattr(importlib.import_module(module), handler)
+            fn = getattr(importlib.import_module("lib.gtfobins"), "cmd_gtfobins")
             return fn(ns, state)
         except Exception:
-            log.exception("Crash nel modulo '%s'", argv[0])
-            print(f"\033[91mErrore nel modulo '{argv[0]}'. Dettagli nel log "
-                  f"di debug. La console resta attiva.\033[0m", file=sys.stderr)
+            log.exception("Crash nel modulo 'gtfobins'")
+            print("\033[91mErrore nel modulo 'gtfobins'. Dettagli nel log "
+                  "di debug. La console resta attiva.\033[0m", file=sys.stderr)
             return 1
 
     argv = reorder_recon_args(argv)

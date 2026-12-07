@@ -1,4 +1,4 @@
-"""Moduli di attacco: recon, catch, linseal, reconfind, ctf-wr, gtfobins.
+"""Moduli di attacco: recon, catch, linseal, reconfind, gtfobins.
 
 Ogni modulo è un plugin autonomo con import lazy del proprio handler in lib/:
 il crash o l'ImportError di uno non influisce sugli altri né sulla console
@@ -121,19 +121,6 @@ class ReconfindPlugin(ConsolePlugin):
         return _handler("lib.reconfind", "cmd_reconfind")(args, state)
 
 
-class CtfWrPlugin(ConsolePlugin):
-    name = "ctf-wr"
-    summary = "Pipeline web CTF (ctf-wr -h per la guida)"
-
-    def configure_parser(self, subparsers) -> argparse.ArgumentParser:
-        p = subparsers.add_parser(self.name, add_help=False)
-        p.add_argument("args", nargs=argparse.REMAINDER)
-        return p
-
-    def run(self, args: argparse.Namespace, state: ConsoleState) -> int:
-        return _handler("lib.ctfwr", "cmd_ctf_wr")(args, state)
-
-
 class GtfobinsPlugin(ConsolePlugin):
     name = "gtfobins"
     summary = "Payload privesc/SUID/sudo offline (install gtfobins)"
@@ -148,4 +135,4 @@ class GtfobinsPlugin(ConsolePlugin):
 
 
 PLUGINS = [ReconPlugin, CatchPlugin, LinsealPlugin,
-           ReconfindPlugin, CtfWrPlugin, GtfobinsPlugin]
+           ReconfindPlugin, GtfobinsPlugin]
