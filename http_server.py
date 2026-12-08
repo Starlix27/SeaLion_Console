@@ -1271,7 +1271,7 @@ def _page_home() -> str:
     '              <span class="t-line">Mappa porte del target nel browser locale (tunnel help)</span>\\n\\n'+
     '  <span class="t-section">— Strumenti</span>\\n'+
     '  <span class="t-accent">pet</span>         <span class="t-line">Pet Portal — nutri, gioca e cura il tuo sealion</span>\\n'+
-    '              <span class="t-line">Feed, play, spin, annoy + mini-games (blackjack, wordle, 8ball)</span>\\n'+
+    '              <span class="t-line">Feed, play, annoy + mini-games (blackjack, wordle, 8ball)</span>\\n'+
     '  <span class="t-accent">minigame</span>    <span class="t-line">Quiz fullscreen con 500 domande di pentesting</span>\\n'+
     '  <span class="t-accent">burp</span>        <span class="t-line">BURP — Profiler password avanzato (sostituisce CUPP)</span>\\n'+
     '  <span class="t-accent">report</span>      <span class="t-line">Report di penetration test — crea, anteprima e PDF dal template</span>\\n'+
@@ -1453,7 +1453,7 @@ def _page_home() -> str:
       '<span class="t-head">pet — SeaLion Pet Portal</span>\\\\n\\\\n'+
       '<span class="t-line">Apre il portale del tuo sealion virtuale.</span>\\\\n'+
       '<span class="t-line">Nutrilo, gioca, fallo girare e tienilo felice!</span>\\\\n\\\\n'+
-      '<span class="t-line">Funzioni: feed, play, spin, annoy, games (blackjack, wordle, guess, 8ball)</span>\\\\n'+
+      '<span class="t-line">Funzioni: feed, play, annoy, games (blackjack, wordle, guess, 8ball)</span>\\\\n'+
       '<span class="t-line">Stato sincronizzato con SLConsole (pet.json).</span>\\\\n\\\\n'+
       '<span class="t-line">Digitando <span class="t-accent">pet</span> verrai portato al Pet Portal.</span>',
     minigame:
@@ -3664,11 +3664,10 @@ def _page_subnettools() -> str:
 def _page_pet() -> str:
     import json as _json
     from lib.pet import (
-        _FISH, _PET_SPIN_FRAMES, _PET_HAPPY_LINES, _PET_ANNOY_LINES,
+        _FISH, _PET_HAPPY_LINES, _PET_ANNOY_LINES,
         _PET_SAD_LINE, _8BALL_ANSWERS, _WORDLE_WORDS,
     )
     fish_js = _json.dumps(_FISH, ensure_ascii=False)
-    spin_js = _json.dumps(_PET_SPIN_FRAMES, ensure_ascii=False)
     happy_js = _json.dumps(_PET_HAPPY_LINES, ensure_ascii=False)
     annoy_js = _json.dumps(_PET_ANNOY_LINES, ensure_ascii=False)
     sad_js = _json.dumps(_PET_SAD_LINE, ensure_ascii=False)
@@ -3725,8 +3724,6 @@ def _page_pet() -> str:
 .ball-circle.shaking{{animation:ballShake .6s ease-in-out}}
 @keyframes ballShake{{0%,100%{{transform:rotate(0)}}20%{{transform:rotate(-8deg)}}40%{{transform:rotate(8deg)}}60%{{transform:rotate(-5deg)}}80%{{transform:rotate(5deg)}}}}
 .ball-inner{{width:40px;height:40px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:#fff}}
-.spin-art{{font-family:'Courier New',monospace;font-size:12px;line-height:1.2;color:var(--accent);white-space:pre;text-align:center}}
-.spin-art.rolling{{animation:barrelRoll .8s ease-in-out}}
 @keyframes barrelRoll{{0%{{transform:rotate(0)}}100%{{transform:rotate(360deg)}}}}
 </style>
 
@@ -3754,7 +3751,6 @@ def _page_pet() -> str:
       <button class="pet-action-btn" data-cmd="games">Games</button>
       <button class="pet-action-btn" data-cmd="minigame">Pentest Minigame</button>
       <button class="pet-action-btn" data-cmd="annoy">Annoy</button>
-      <button class="pet-action-btn" data-cmd="spin">Spin</button>
     </div>
   </div>
   <div class="info-box">
@@ -3776,7 +3772,7 @@ def _page_pet() -> str:
     <div class="suggestions" id="suggestions"></div>
     <div class="prompt-line">
       <span class="user">user@slweb</span>:<span class="path">~</span>$&nbsp;
-      <input type="text" id="term-input" placeholder="feed, play, games, minigame, spin, help..." autocomplete="off" spellcheck="false">
+      <input type="text" id="term-input" placeholder="feed, play, games, minigame, help..." autocomplete="off" spellcheck="false">
     </div>
   </div>
 </div>
@@ -3785,7 +3781,6 @@ def _page_pet() -> str:
 <script>
 (function(){{
 const FISH={fish_js};
-const SPIN_FRAMES={spin_js};
 const HAPPY_LINES={happy_js};
 const ANNOY_LINES={annoy_js};
 const SAD_LINE={sad_js};
@@ -3924,7 +3919,7 @@ function spawnFish(fish){{
 updateUI();
 
 /* --- TERMINAL --- */
-var cmds=['feed','play','games','minigame','spin','annoy','help','stats','clear','blackjack','wordle','guess','8ball'];
+var cmds=['feed','play','games','minigame','annoy','help','stats','clear','blackjack','wordle','guess','8ball'];
 var hist=[],hpos=-1;
 var sel=-1;
 var activeGame=null;
@@ -3975,7 +3970,6 @@ function runCmd(cmd,raw){{
       '<span class="t-head">SeaLion Pet — Comandi</span>\\n\\n'+
       '  <span class="t-accent">feed</span>       <span class="t-line">Pesca un pesce e nutri il sealion</span>\\n'+
       '  <span class="t-accent">play</span>       <span class="t-line">Gioca col sealion (+12 felicità, -6 sazietà)</span>\\n'+
-      '  <span class="t-accent">spin</span>       <span class="t-line">Barrel roll! (+6 felicità)</span>\\n'+
       '  <span class="t-accent">annoy</span>      <span class="t-line">Infastidisci il sealion (-5 felicità)</span>\\n'+
       '  <span class="t-accent">games</span>      <span class="t-line">Minigiochi: blackjack, wordle, guess, 8ball</span>\\n'+
       '  <span class="t-accent">minigame</span>   <span class="t-line">Quiz fullscreen per colloquio pentesting</span>\\n'+
@@ -4004,7 +3998,6 @@ function runCmd(cmd,raw){{
   }}
   if(cmd==='feed'){{doFeed();return;}}
   if(cmd==='play'){{doPlay();return;}}
-  if(cmd==='spin'){{doSpin();return;}}
   if(cmd==='annoy'){{doAnnoy();return;}}
   if(cmd==='games'){{showGames();return;}}
   if(cmd==='minigame'){{var bm=document.querySelector('meta[name="base-path"]');location.href=(bm?bm.content:'/')+'pet/minigame';return;}}
@@ -4057,29 +4050,6 @@ function doPlay(){{
   setTimeout(function(){{floatMsg('-6% sazietà','var(--red,#e74c3c)');}},400);
   termOut('<span class="t-grn">&#10003;</span> <span class="t-line">Giocato con '+pet.name+' (+12 felicità, -6 sazietà)</span>');
   doBark();
-}}
-
-/* --- SPIN --- */
-function doSpin(){{
-  var i=0,rounds=12;
-  var spinPre=document.createElement('pre');
-  spinPre.className='spin-art rolling';
-  termOut('');
-  out.appendChild(spinPre);
-  var iv=setInterval(function(){{
-    spinPre.textContent=SPIN_FRAMES[i%SPIN_FRAMES.length].join('\\n');
-    i++;
-    if(i>=rounds){{
-      clearInterval(iv);
-      spinPre.classList.remove('rolling');
-      addStat(pet,'happiness',6);savePet(pet);updateUI();
-      var r=HAPPY_LINES[Math.floor(Math.random()*HAPPY_LINES.length)];
-      setBubble(r);
-      floatMsg('+6% felicità','var(--yellow,#f39c12)');
-      termOut('<span class="t-grn">&#10003;</span> <span class="t-line">'+r+' (+6 felicità)</span>');
-      doBark();
-    }}
-  }},150);
 }}
 
 /* --- ANNOY --- */
