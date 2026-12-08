@@ -544,13 +544,13 @@ def _page_report_static() -> str:
 </div>
 </div>
 <script>
-{http_server._JS_REPORT_PREPROCESS}
-{http_server._JS_REPORT_STYLE}
+// Anteprima semplificata (sito statico): i blocchi @@AUTO@@/@@SEZ@@ del
+// template sono compilati a build-time nel PDF reale; qui li svuotiamo.
 var TEMPLATE_MD = `{safe_md}`;
 var _rpEl = document.getElementById('r-preview');
-_rpEl.innerHTML = reportCoverHtml({{client:'Nome Cliente', rtype:'Penetration Test Interno', date_end:'', style:{{}}}}) +
-  marked.parse(preprocessReportMd(TEMPLATE_MD));
-applyReportStyleTo(_rpEl, null);
+var md = TEMPLATE_MD
+  .replace(/<!--\s*@@(?:\/?)(?:AUTO|SEZ):[^@]+@@\s*-->/g, '');
+_rpEl.innerHTML = marked.parse(md);
 </script>"""
     return _base_html_static("Report", body, active="report")
 
