@@ -36,6 +36,19 @@
         "Alternativa grafica a ss -tlnp"
       ],
       "source": "https://github.com/domcyrus/rustnet"
+    },
+    {
+      "name": "thefuck",
+      "install": "pip3 install --user thefuck",
+      "help_text": "Corregge il comando appena sbagliato (digita fuck dopo l'errore)",
+      "aliases": [
+        "fuck"
+      ],
+      "category": "terminal",
+      "notes": [
+        "Richiede eval \"$(thefuck --alias)\" in ~/.bashrc o ~/.zshrc"
+      ],
+      "source": "https://github.com/nvbn/thefuck"
     }
   ]
 }
