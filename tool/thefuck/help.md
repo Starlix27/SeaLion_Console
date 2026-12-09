@@ -24,15 +24,11 @@ fuck               # → sudo apt install nmap
 | `thefuck --alias` | Stampa l'alias da registrare nella shell |
 | `thefuck --alias fuck` | Alias personalizzato |
 
-## Attivazione (richiesta)
+## Attivazione (automatica)
 
-thefuck funziona tramite un alias di shell. Aggiungi a `~/.bashrc` o `~/.zshrc`:
-
-```bash
-eval "$(thefuck --alias)"
-```
-
-poi ricarica con `source ~/.bashrc` (o riavvia il terminale).
+L'installer aggiunge da solo l'alias `eval "$(thefuck --alias)"` a `~/.bashrc`
+e `~/.zshrc` (senza duplicarlo se già presente). Dopo l'installazione basta
+aprire un nuovo terminale, oppure ricaricare con `source ~/.bashrc`.
 
 ## Perché è utile in pentest
 

@@ -46,7 +46,7 @@
       ],
       "category": "terminal",
       "notes": [
-        "Richiede eval \"$(thefuck --alias)\" in ~/.bashrc o ~/.zshrc"
+        "L'alias in ~/.bashrc/~/.zshrc viene aggiunto automaticamente dall'installer"
       ],
       "source": "https://github.com/nvbn/thefuck"
     }

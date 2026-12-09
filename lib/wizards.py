@@ -254,8 +254,13 @@ def _wl_default_paths() -> list[str]:
     return out
 
 
-def _print_missing_wordlists(keys: list[str]) -> None:
-    """Mostra sostituzioni automatiche e wordlist davvero assenti."""
+def _print_missing_wordlists(keys: list[str]) -> dict[str, str]:
+    """Mostra sostituzioni e wordlist mancanti; propone il download di SecLists.
+
+    Ritorna una mappa {path_mancante: path_risolto} popolata se l'utente
+    accetta il download e le wordlist vengono trovate: il caller la usa per
+    aggiornare i comandi prima di stamparli.
+    """
     subs = [(key, _wl_subs[key]) for key in keys if key in _wl_subs]
     if subs:
         print("  \033[93m[↺] Wordlist sostituite automaticamente (originale assente):\033[0m")
@@ -264,21 +269,61 @@ def _print_missing_wordlists(keys: list[str]) -> None:
             print(f"      \033[93m{orig}\033[0m  →  {alt_path.rsplit('/', 1)[-1]}")
             print(f"        \033[90m{alt_path}\033[0m")
         print()
-    missing = []
+    missing_keys = []
     for key in keys:
         p = _wl_path(key)
         if not os.path.isfile(p):
-            missing.append(p)
-    if not missing:
-        return
+            missing_keys.append((key, p))
+    if not missing_keys:
+        return {}
     print("  \033[93m[!] Wordlist non trovate sul sistema (i comandi sotto fallirebbero):\033[0m")
-    for p in missing:
+    for _key, p in missing_keys:
         print(f"      \033[91m✗ {p}\033[0m")
         for line in _wlsearch.fix_hint(p).splitlines():
             line = line.strip()
             prefix = "" if line.startswith("↳") else "↳ "
             print(f"        \033[90m{prefix}{line}\033[0m")
     print()
+
+    # Offri il download invece di lasciare comandi con path inesistenti
+    try:
+        raw = input("  Vuoi scaricare SecLists ora? [S/n]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return {}
+    if raw in {"n", "no"}:
+        print("  \033[90mOk — i comandi con le wordlist mancanti non funzioneranno.\033[0m\n")
+        return {}
+
+    print()
+    if not _install_seclists():
+        print("  \033[91mDownload non riuscito — i comandi con le wordlist mancanti non funzioneranno.\033[0m\n")
+        return {}
+
+    _wlsearch.clear_cache()
+    resolved = {}
+    for key, old_path in missing_keys:
+        new_path = _wl_path(key)
+        if os.path.isfile(new_path):
+            resolved[old_path] = new_path
+    if resolved:
+        print(f"  \033[92m✓ Trovate {len(resolved)} wordlist dopo il download — comandi aggiornati.\033[0m\n")
+    else:
+        print("  \033[91mAnche dopo il download le wordlist richieste non sono state trovate.\033[0m\n")
+    return resolved
+
+
+def _apply_wl_fixes(result: dict, fixes: dict[str, str]) -> None:
+    """Sostituisce nei comandi i path mancanti con quelli trovati dopo il download."""
+    if not fixes:
+        return
+    cmds = result.get("commands")
+    if not cmds:
+        return
+    for i, (name, cmd) in enumerate(cmds):
+        for old, new in fixes.items():
+            cmd = cmd.replace(old, new)
+        cmds[i] = (name, cmd)
 
 
 def _wl_label(key: str) -> str:
@@ -704,7 +749,8 @@ def _print_wordfind_result(result: dict) -> None:
             if link:
                 print(f"        \033[90m↳ {link}\033[0m")
         print()
-        _print_missing_wordlists(result["wordlists"])
+        fixes = _print_missing_wordlists(result["wordlists"])
+        _apply_wl_fixes(result, fixes)
 
     if result.get("extensions"):
         print(f"  \033[1mEstensioni:\033[0m {result['extensions']}")
@@ -1585,7 +1631,8 @@ def _print_passfind_result(result: dict) -> None:
                 print(f"        \033[90m↳ {link}\033[0m")
         print()
 
-    _print_missing_wordlists(result.get("wordlists", []) + result.get("user_wordlists", []))
+    fixes = _print_missing_wordlists(result.get("wordlists", []) + result.get("user_wordlists", []))
+    _apply_wl_fixes(result, fixes)
 
     if result.get("commands"):
         print("  \033[1mComandi pronti (copia-incolla):\033[0m\n")
