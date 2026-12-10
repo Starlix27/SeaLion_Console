@@ -1,15 +1,21 @@
 """Installer for dirsearch — web path scanner."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 
+
+def _apt_update_once(subprocess_mod, os_mod) -> None:
+    """apt-get update una sola volta per sessione della console."""
+    if os_mod.environ.get("SEALION_APT_UPDATED"):
+        return
+    subprocess_mod.run(["sudo", "apt-get", "update", "-qq"], check=False)
+    os_mod.environ["SEALION_APT_UPDATED"] = "1"
+
 def install(dest: Path) -> int:
-    subprocess.run(
-        ["sudo", "apt-get", "update", "-qq"],
-        check=False,
-    )
+    _apt_update_once(subprocess, os)
     result = subprocess.run(
         ["sudo", "apt-get", "install", "-y", "dirsearch"],
         capture_output=True,
@@ -17,10 +23,13 @@ def install(dest: Path) -> int:
     if result.returncode == 0:
         print("dirsearch installato con successo.")
         return 0
-    subprocess.run(
-        ["pip3", "install", "dirsearch"],
-        check=True,
-    )
+    # Fallback pip: prima --user, poi --break-system-packages (Debian 12+/Kali PEP 668)
+    r = subprocess.run(["pip3", "install", "--user", "dirsearch"], check=False)
+    if r.returncode != 0:
+        subprocess.run(
+            ["pip3", "install", "--break-system-packages", "dirsearch"],
+            check=True,
+        )
     print("dirsearch installato con successo via pip.")
     return 0
 

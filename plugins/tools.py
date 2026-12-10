@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import shutil
 import subprocess
 import sys
 
@@ -85,8 +86,41 @@ def load_install_module(tool: ToolEntry):
     return mod
 
 
+INSTALLED_MARKER = ".sealion-installed"
+
+
+def _remove_stale_launcher(tool: ToolEntry, binary: str) -> None:
+    """Rimuove un launcher rotto che esegue sé stesso (wrapper ricorsivo).
+
+    Bug storico: ~/.local/bin/<nome> conteneva `exec <nome> "$@"` e, essendo
+    ~/.local/bin in testa al PATH, il comando chiamava sé stesso all'infinito.
+    """
+    launcher = USER_BIN / tool.name
+    try:
+        body = launcher.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    if f"exec {binary} " in body or body.rstrip().endswith(f"exec {binary}"):
+        try:
+            launcher.unlink()
+            print(f"  Rimosso launcher ricorsivo: {launcher}")
+        except OSError:
+            pass
+
+
 def publish_launcher(tool: ToolEntry, install_dir, entry_point_template: str) -> None:
     command = entry_point_template.format(dest=install_dir)
+    first_word = command.split()[0]
+
+    # Tool installato via apt/pip (ENTRY_POINT = nome nudo, senza {dest}):
+    # il binario è già nel PATH — un wrapper omonimo in ~/.local/bin sarebbe
+    # ricorsivo (vedi _remove_stale_launcher). Non serve alcun launcher.
+    if "{dest}" not in entry_point_template and "/" not in first_word:
+        _remove_stale_launcher(tool, first_word)
+        resolved = shutil.which(first_word)
+        if resolved and not str(resolved).startswith(str(USER_BIN)):
+            print(f"\nBinario già nel PATH ({resolved}): nessun launcher necessario.")
+            return
 
     USER_BIN.mkdir(parents=True, exist_ok=True)
     launcher_path = USER_BIN / tool.name
@@ -117,13 +151,29 @@ def run_install(tool: ToolEntry) -> int:
     try:
         mod = load_install_module(tool)
         rc = mod.install(install_dir)
+    except FileNotFoundError as exc:
+        log.exception("Installazione di %s fallita", tool.name)
+        print(f"Comando di sistema mancante: {exc.filename}. "
+              f"Questo installer richiede apt (Debian/Kali/Parrot) o i tool "
+              f"indicati nell'help di {tool.name}.", file=sys.stderr)
+        return 1
     except Exception as exc:
         log.exception("Installazione di %s fallita", tool.name)
         print(f"Errore durante l'installazione: {exc}", file=sys.stderr)
         return 1
 
+    marker = install_dir / INSTALLED_MARKER
     if rc != 0:
+        marker.unlink(missing_ok=True)
         return rc
+
+    # marker di installazione riuscita: deps.py lo usa per non riproporre
+    # l'installazione (la sola esistenza della directory non basta, viene
+    # creata prima di lanciare l'installer)
+    try:
+        marker.write_text("ok\n", encoding="utf-8")
+    except OSError:
+        pass
 
     entry_point = getattr(mod, "ENTRY_POINT", None)
     if entry_point:
@@ -138,6 +188,9 @@ class ListPlugin(ConsolePlugin):
 
     def run(self, args: argparse.Namespace, state: ConsoleState) -> int:
         tools = discover_tools()
+        # azzera la ricerca precedente: gli indici numerici di use/install
+        # devono riferirsi all'elenco appena mostrato, non a una search vecchia
+        state.last_search_results = []
         if not tools:
             print("Nessun tool trovato.")
             print("Per aggiungere un tool, crea una cartella con install.py e help.md.")
@@ -171,18 +224,6 @@ class UsePlugin(ConsolePlugin):
         return 0
 
 
-class BackPlugin(ConsolePlugin):
-    name = "back"
-    summary = "Torna alla console principale"
-
-    def run(self, args: argparse.Namespace, state: ConsoleState) -> int:
-        state.current_tool = None
-        state.current_vuln = None
-        state.last_vuln_tools = []
-        print("Tornato alla console principale.")
-        return 0
-
-
 class InstallPlugin(ConsolePlugin):
     name = "install"
     summary = "Installa il tool selezionato o specificato"
@@ -202,4 +243,24 @@ class InstallPlugin(ConsolePlugin):
         return run_install(tool)
 
 
-PLUGINS = [ListPlugin, UsePlugin, BackPlugin, InstallPlugin]
+class UpdatePlugin(ConsolePlugin):
+    name = "update"
+    summary = "Reinstalla/aggiorna un tool (git pull, apt upgrade)"
+
+    def configure_parser(self, subparsers) -> argparse.ArgumentParser:
+        p = subparsers.add_parser(self.name)
+        p.add_argument("target", nargs="?")
+        return p
+
+    def run(self, args: argparse.Namespace, state: ConsoleState) -> int:
+        target = getattr(args, "target", None)
+        tool = resolve_target(target, state)
+        if not tool:
+            print("Nessun tool selezionato. Usa 'update <nome>' oppure prima "
+                  "'use <nome>'.", file=sys.stderr)
+            return 1
+        print(f"Aggiornamento di {tool.name} (rieseguo l'installer)…")
+        return run_install(tool)
+
+
+PLUGINS = [ListPlugin, UsePlugin, InstallPlugin, UpdatePlugin]

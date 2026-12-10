@@ -1,6 +1,7 @@
 """Installer for RustScan — fast port scanner (Rust)."""
 
 import shutil
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -8,9 +9,17 @@ from pathlib import Path
 DEB_URL = "https://github.com/RustScan/RustScan/releases/download/2.4.1/rustscan.deb.zip"
 
 
+
+def _apt_update_once(subprocess_mod, os_mod) -> None:
+    """apt-get update una sola volta per sessione della console."""
+    if os_mod.environ.get("SEALION_APT_UPDATED"):
+        return
+    subprocess_mod.run(["sudo", "apt-get", "update", "-qq"], check=False)
+    os_mod.environ["SEALION_APT_UPDATED"] = "1"
+
 def install(dest: Path) -> int:
     # 1. pacchetto di sistema (Kali/Parrot)
-    subprocess.run(["sudo", "apt-get", "update", "-qq"], check=False)
+    _apt_update_once(subprocess, os)
     if subprocess.run(["sudo", "apt-get", "install", "-y", "rustscan"],
                       check=False).returncode == 0 and shutil.which("rustscan"):
         print("RustScan installato con successo (apt).")

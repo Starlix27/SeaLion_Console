@@ -48,7 +48,10 @@ def _tool_installed(tool: ToolEntry) -> bool:
         return True
     if (USER_BIN / tool.name).exists():
         return True
-    if (INSTALL_ROOT / tool.name).is_dir():
+    # la directory di installazione viene creata PRIMA di lanciare
+    # l'installer: conta solo il marker scritto a installazione riuscita,
+    # altrimenti un'installazione fallita risulterebbe "installata"
+    if (INSTALL_ROOT / tool.name / ".sealion-installed").exists():
         return True
     return False
 

@@ -43,20 +43,36 @@ from plugins.tools import run_install  # noqa: F401  (lib.gtfobins)
 # Registry globale dei plugin (caricati una sola volta).
 REGISTRY = PluginRegistry()
 load_plugins(REGISTRY)
-set_completable(sorted(REGISTRY.names()))
+set_completable(sorted(REGISTRY.names() | {"back", "help", "exit", "quit"}))
 
 
 def auto_update() -> None:
-    """All'apertura fa sempre il pull da SeaLion_Console.
+    """All'apertura fa il pull da SeaLion_Console (max 1 check al giorno).
 
     Se c'è lavoro locale non committato viene messo da parte con uno stash
-    automatico, il repo viene allineato al remoto (git pull) e poi lo stash
-    viene ripristinato: niente più aggiornamenti saltati per working tree
-    sporco."""
+    automatico, il repo viene allineato al remoto (git pull --ff-only) e poi
+    lo stash viene ripristinato. Nessun reset --hard: se il pull fallisce si
+    continua con la versione locale, senza toccare nulla."""
     if os.environ.get("SEALION_NO_UPDATE"):
         return
     if not (PROJECT_ROOT / ".git").is_dir():
         return
+
+    # max un check di rete al giorno: fuori dalla cache si parte subito
+    stamp = Path.home() / ".sealionconsole" / "last_update_check"
+    import datetime
+    today = datetime.date.today().isoformat()
+    try:
+        if stamp.read_text().strip() == today:
+            return
+    except OSError:
+        pass
+    try:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(today)
+    except OSError:
+        pass
+
     # cache intel dei report (CISA KEV + EPSS) in background, mai bloccante
     try:
         import threading
@@ -65,14 +81,14 @@ def auto_update() -> None:
     except Exception:
         log.debug("update_intel_cache non disponibile", exc_info=True)
 
-    def _git(*args: str, timeout: int = 20) -> subprocess.CompletedProcess:
+    def _git(*args: str, timeout: int = 15) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["git", "-C", str(PROJECT_ROOT), *args],
             capture_output=True, text=True, timeout=timeout,
         )
 
     try:
-        r = _git("fetch", "--force", REPO_URL, "main", timeout=30)
+        r = _git("fetch", "--force", REPO_URL, "main", timeout=8)
         if r.returncode != 0:
             print("\033[90m[update] Nessuna connessione al repo: continuo offline.\033[0m")
             return
@@ -86,9 +102,8 @@ def auto_update() -> None:
         if dirty:
             s = _git("stash", "push", "-u", "-m", "sealion-autostash")
             stashed = s.returncode == 0
-        r = _git("pull", "--no-edit", REPO_URL, "main", timeout=30)
-        if r.returncode != 0:
-            r = _git("reset", "--hard", "FETCH_HEAD", timeout=30)
+        # solo fast-forward: mai reset --hard, i commit locali non si toccano
+        r = _git("merge", "--ff-only", "FETCH_HEAD", timeout=30)
         pop_ok = True
         if stashed:
             pop = _git("stash", "pop", timeout=30)
@@ -104,13 +119,23 @@ def auto_update() -> None:
                         else " (modifiche locali nello stash)")
             print(f"\033[92m[update]\033[0m Aggiornato a {remote[:7]}{note}")
         else:
-            print("\033[93m[update]\033[0m Pull non riuscito, continuo con la "
-                  "versione locale.")
+            print("\033[93m[update]\033[0m Aggiornamento non fast-forward, "
+                  "continuo con la versione locale.\n"
+                  "  Per aggiornare: git pull --rebase nella cartella del progetto.")
     except Exception:
         log.exception("auto_update fallita")
 
 
 def _auto_install_deps() -> None:
+    """Installa le dipendenze opzionali (chafa) — solo al primo avvio."""
+    marker = Path.home() / ".sealionconsole" / ".deps_checked"
+    if marker.exists():
+        return
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("ok")
+    except OSError:
+        pass
     from core.models import is_linux
     from shutil import which
     if not is_linux():
@@ -135,6 +160,7 @@ def print_help_text() -> None:
     print("  list               Elenca i tool disponibili")
     print("  use <nome|num>     Seleziona un tool")
     print("  install [nome]     Installa il tool selezionato o specificato")
+    print("  update <nome>      Reinstalla/aggiorna un tool")
     print("  search <query>     Cerca tool per nome o testo")
     print("  find <parola>      Cerca un testo in vuln, tool e notes")
     print("  vuln <protocollo>  Mostra cheatsheet  (vuln list per elenco)")
@@ -202,19 +228,6 @@ def _print_version() -> int:
 def run_command(argv: list[str], state: ConsoleState | None = None) -> int:
     """Parsa e dispaccia un comando ai plugin, con isolamento degli errori."""
     from plugins.attack import reorder_recon_args
-
-    # gtfobins accetta argomenti liberi (REMAINDER)
-    if argv and argv[0] == "gtfobins":
-        ns = argparse.Namespace(command="gtfobins", args=argv[1:])
-        try:
-            import importlib
-            fn = getattr(importlib.import_module("lib.gtfobins"), "cmd_gtfobins")
-            return fn(ns, state)
-        except Exception:
-            log.exception("Crash nel modulo 'gtfobins'")
-            print("\033[91mErrore nel modulo 'gtfobins'. Dettagli nel log "
-                  "di debug. La console resta attiva.\033[0m", file=sys.stderr)
-            return 1
 
     argv = reorder_recon_args(argv)
 

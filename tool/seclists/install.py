@@ -37,16 +37,38 @@ def _write_pointer(dest: Path) -> None:
         pass
 
 
+def _dir_is_empty(path: Path) -> bool:
+    try:
+        return path.is_dir() and not any(path.iterdir())
+    except OSError:
+        return False
+
+
+def _clear_broken_target() -> None:
+    """Pulisce TARGET prima di reinstallare, senza rm -rf alla cieca.
+
+    - directory vuota: la rimuove (apt/git ripartono puliti)
+    - directory non vuota ma rotta: la rinomina in .bak (niente cancellazione)
+    """
+    if not TARGET.is_dir():
+        return
+    if _dir_is_empty(TARGET):
+        print(f"{TARGET} esiste ma è vuota: la rimuovo e reinstallo…")
+        subprocess.run(["sudo", "rmdir", str(TARGET)], check=False)
+    else:
+        import time
+        bak = TARGET.with_name(f"seclists.bak-{int(time.time())}")
+        print(f"{TARGET} esiste ma sembra rotta: la sposto in {bak}…")
+        subprocess.run(["sudo", "mv", str(TARGET), str(bak)], check=False)
+
+
 def install(dest: Path) -> int:
     if _seclists_ok(TARGET):
         print(f"SecLists è già installato in {TARGET}")
         _write_pointer(dest)
         return 0
 
-    # Se esiste ma è vuota (o mezza rotta), la rimuoviamo: apt/git ripartono puliti
-    if TARGET.is_dir():
-        print(f"{TARGET} esiste ma è vuota: la pulisco e reinstallo…")
-        subprocess.run(["sudo", "rm", "-rf", str(TARGET)], check=False)
+    _clear_broken_target()
 
     # 1) apt (Kali/Parrot/Debian): installa direttamente in /usr/share/seclists
     try:
@@ -58,7 +80,8 @@ def install(dest: Path) -> int:
     if not _seclists_ok(TARGET):
         print("apt non ha installato i file, clono da GitHub…")
         try:
-            subprocess.run(["sudo", "rm", "-rf", str(TARGET)], check=False)
+            if _dir_is_empty(TARGET):
+                subprocess.run(["sudo", "rmdir", str(TARGET)], check=False)
             subprocess.check_call(
                 ["sudo", "git", "clone", "--depth", "1", REPO, str(TARGET)]
             )

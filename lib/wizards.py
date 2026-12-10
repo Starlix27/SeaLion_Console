@@ -13,6 +13,8 @@ from lib import wordlists as _wlsearch
 
 _SECLISTS_BASE = "/usr/share/seclists"
 
+_q = shlex.quote  # quoting dei token inseriti nei comandi generati
+
 _SCOPE_MENU = [
     ("dir", "Directory / file"),
     ("sub", "Sottodomini"),
@@ -353,9 +355,11 @@ def _wf_ask(prompt: str, options: list[tuple], default: int = 1) -> int:
             return -1
         if not raw:
             return default
+        if raw.lower() in {"q", "quit", "exit", "esci"}:
+            return -1
         if raw.isdigit() and 1 <= int(raw) <= len(options):
             return int(raw)
-        print(f"  Inserisci un numero da 1 a {len(options)}.")
+        print(f"  Inserisci un numero da 1 a {len(options)} (o q per uscire).")
 
 
 def _wf_ask_text(prompt: str, default: str = "") -> str:
@@ -378,7 +382,13 @@ def _install_seclists() -> bool:
     try:
         spec.loader.exec_module(mod)
         dest = Path.home() / ".sealionconsole" / "tools" / "seclists"
-        return mod.install(dest) == 0
+        ok = mod.install(dest) == 0
+        if ok:
+            try:
+                (dest / ".sealion-installed").write_text("ok\n", encoding="utf-8")
+            except OSError:
+                pass
+        return ok
     except Exception as exc:
         print(f"  \033[91mErrore durante l'installazione: {exc}\033[0m")
         return False
@@ -562,13 +572,13 @@ def _build_dir_result(target: dict, tech_key: str, tech_exts: list[str], intensi
     ext_str = ",".join(e.lstrip(".") for e in tech_exts)
     ext_dot = ",".join(tech_exts)
     main_wl = wordlists[0]
-    url = target["base_path"]
+    url = _q(target["base_path"])
 
-    dirb_wl = {
+    dirb_wl = _resolve_wl({
         "fast": "/usr/share/dirb/wordlists/common.txt",
         "medium": "/usr/share/dirb/wordlists/big.txt",
         "full": "/usr/share/dirb/wordlists/big.txt",
-    }.get(intensity, "/usr/share/dirb/wordlists/common.txt")
+    }.get(intensity, "/usr/share/dirb/wordlists/common.txt"))
 
     commands = []
     commands.append(("gobuster", f"gobuster dir -u {url} -w {_wl_path(main_wl)} -x {ext_str} -t 50 --no-error"))
@@ -593,12 +603,14 @@ def _build_sub_result(target: dict, intensity: str) -> dict:
         wordlists = ["sub_full", "sub_bitquark", "sub_names"]
 
     main_wl = wordlists[0]
+    qdomain = _q(domain)
+    qfuzz_url = _q(f"http://FUZZ.{domain}")
     commands = []
-    commands.append(("gobuster", f"gobuster dns --domain {domain} -w {_wl_path(main_wl)} -t 50 --no-error"))
-    commands.append(("ffuf", f"ffuf -u http://FUZZ.{domain} -w {_wl_path(main_wl)} -c -ac"))
-    commands.append(("wfuzz", f"wfuzz -u http://FUZZ.{domain} -w {_wl_path(main_wl)} --hc 404 -t 50"))
-    commands.append(("amass", f"amass enum -d {domain} -w {_wl_path(main_wl)}"))
-    commands.append(("dnsenum", f"dnsenum --dnsserver 8.8.8.8 -f {_wl_path(main_wl)} {domain}"))
+    commands.append(("gobuster", f"gobuster dns --domain {qdomain} -w {_wl_path(main_wl)} -t 50 --no-error"))
+    commands.append(("ffuf", f"ffuf -u {qfuzz_url} -w {_wl_path(main_wl)} -c -ac"))
+    commands.append(("wfuzz", f"wfuzz -u {qfuzz_url} -w {_wl_path(main_wl)} --hc 404 -t 50"))
+    commands.append(("amass", f"amass enum -d {qdomain} -w {_wl_path(main_wl)}"))
+    commands.append(("dnsenum", f"dnsenum --dnsserver 8.8.8.8 -f {_wl_path(main_wl)} {qdomain}"))
 
     return {"wordlists": wordlists, "commands": commands}
 
@@ -619,28 +631,31 @@ def _build_vhost_result(target: dict, intensity: str) -> dict:
     # gobuster deve puntare all'URL del dominio (richiede la riga in /etc/hosts)
     if _is_ip_address(target["host"]) and domain != target["host"]:
         port = f":{target['port']}" if target.get("port") else ""
-        gb_url = f"{target['scheme']}://{domain}{port}"
+        gb_url = _q(f"{target['scheme']}://{domain}{port}")
     else:
-        gb_url = base
+        gb_url = _q(base)
 
     main_wl = wordlists[0]
+    qbase = _q(base)
+    qhost_hdr = _q(f"Host: FUZZ.{domain}")
     commands = []
     commands.append(("gobuster", f"gobuster vhost -u {gb_url} -w {_wl_path(main_wl)} --append-domain -t 50"))
-    commands.append(("ffuf", f'ffuf -u {base} -H "Host: FUZZ.{domain}" -w {_wl_path(main_wl)} -c -ac'))
-    commands.append(("wfuzz", f'wfuzz -u {base} -H "Host: FUZZ.{domain}" -w {_wl_path(main_wl)} --hc 404 -t 50'))
+    commands.append(("ffuf", f"ffuf -u {qbase} -H {qhost_hdr} -w {_wl_path(main_wl)} -c -ac"))
+    commands.append(("wfuzz", f"wfuzz -u {qbase} -H {qhost_hdr} -w {_wl_path(main_wl)} --hc 404 -t 50"))
 
     return {"wordlists": wordlists, "commands": commands}
 
 
 def _build_param_result(target: dict, intensity: str) -> dict:
-    url = target["base_path"]
+    url = _q(target["base_path"])
+    url_get = _q(f"{target['base_path']}?FUZZ=test")
     wordlists = ["param_burp", "param_top"]
 
     main_wl = wordlists[0]
     commands = []
-    commands.append(("ffuf GET", f'ffuf -u "{url}?FUZZ=test" -w {_wl_path(main_wl)} -c -ac'))
-    commands.append(("ffuf POST", f'ffuf -u {url} -X POST -d "FUZZ=test" -w {_wl_path(main_wl)} -c -ac'))
-    commands.append(("wfuzz GET", f'wfuzz -u "{url}?FUZZ=test" -w {_wl_path(main_wl)} --hc 404 -t 50'))
+    commands.append(("ffuf GET", f'ffuf -u {url_get} -w {_wl_path(main_wl)} -c -ac'))
+    commands.append(("ffuf POST", f"ffuf -u {url} -X POST -d FUZZ=test -w {_wl_path(main_wl)} -c -ac"))
+    commands.append(("wfuzz GET", f'wfuzz -u {url_get} -w {_wl_path(main_wl)} --hc 404 -t 50'))
     commands.append(("arjun", f"arjun -u {url} -w {_wl_path(main_wl)}"))
 
     return {"wordlists": wordlists, "commands": commands}
@@ -660,7 +675,8 @@ def _build_user_result(target: dict, intensity: str) -> dict:
 
 def _build_pass_result(target: dict, context: str, lang: str, username: str,
                        intensity: str, user_wl_key: str | None = None) -> dict:
-    url = target["base_path"]
+    url = _q(target["base_path"])
+    qhost = _q(target["host"])
     wordlists = []
 
     if intensity == "fast":
@@ -674,7 +690,8 @@ def _build_pass_result(target: dict, context: str, lang: str, username: str,
     if lang in lang_wl:
         wordlists.append(lang_wl[lang])
 
-    user = username or "admin"
+    raw_user = username or "admin"
+    user = _q(raw_user)
     user_flag = f"-L {_wl_path(user_wl_key)}" if user_wl_key else f"-l {user}"
     user_flag_med = f"-U {_wl_path(user_wl_key)}" if user_wl_key else f"-u {user}"
     user_flag_cme = f"-u {_wl_path(user_wl_key)}" if user_wl_key else f"-u {user}"
@@ -683,17 +700,20 @@ def _build_pass_result(target: dict, context: str, lang: str, username: str,
     user_wls = [user_wl_key] if user_wl_key else []
 
     if context == "web":
-        commands.append(("hydra", f'hydra {user_flag} -P {_wl_path(main_wl)} {target["host"]} http-post-form "/login:user=^USER^&pass=^PASS^:Invalid"'))
-        commands.append(("ffuf", f"ffuf -u {url} -X POST -d \"user={user}&pass=FUZZ\" -w {_wl_path(main_wl)} -fc 401,403 -c"))
-        commands.append(("wfuzz", f"wfuzz -u {url} -d \"user={user}&pass=FUZZ\" -w {_wl_path(main_wl)} --hc 401,403 -t 50"))
-        commands.append(("medusa", f"medusa -h {target['host']} {user_flag_med} -P {_wl_path(main_wl)} -M http -m DIR:{target['path']}"))
+        login_path = target["path"] if target["path"] != "/" else "/login"
+        form_spec = _q(f"{login_path}:user=^USER^&pass=^PASS^:Invalid")
+        post_data = _q(f"user={raw_user}&pass=FUZZ")
+        commands.append(("hydra", f'hydra {user_flag} -P {_wl_path(main_wl)} {qhost} http-post-form {form_spec}'))
+        commands.append(("ffuf", f"ffuf -u {url} -X POST -d {post_data} -w {_wl_path(main_wl)} -fc 401,403 -c"))
+        commands.append(("wfuzz", f"wfuzz -u {url} -d {post_data} -w {_wl_path(main_wl)} --hc 401,403 -t 50"))
+        commands.append(("medusa", f"medusa -h {qhost} {user_flag_med} -P {_wl_path(main_wl)} -M http -m DIR:{target['path']}"))
     elif context == "service":
-        commands.append(("hydra SSH", f"hydra {user_flag} -P {_wl_path(main_wl)} {target['host']} ssh -t 4"))
-        commands.append(("hydra FTP", f"hydra {user_flag} -P {_wl_path(main_wl)} {target['host']} ftp -t 4"))
-        commands.append(("hydra RDP", f"hydra {user_flag} -P {_wl_path(main_wl)} {target['host']} rdp -t 4"))
-        commands.append(("medusa SSH", f"medusa -h {target['host']} {user_flag_med} -P {_wl_path(main_wl)} -M ssh -t 4"))
-        commands.append(("ncrack SSH", f"ncrack {'-U ' + _wl_path(user_wl_key) if user_wl_key else '-u ' + user} -P {_wl_path(main_wl)} {target['host']}:22"))
-        commands.append(("crackmapexec SMB", f"crackmapexec smb {target['host']} {user_flag_cme} -p {_wl_path(main_wl)}"))
+        commands.append(("hydra SSH", f"hydra {user_flag} -P {_wl_path(main_wl)} {qhost} ssh -t 4"))
+        commands.append(("hydra FTP", f"hydra {user_flag} -P {_wl_path(main_wl)} {qhost} ftp -t 4"))
+        commands.append(("hydra RDP", f"hydra {user_flag} -P {_wl_path(main_wl)} {qhost} rdp -t 4"))
+        commands.append(("medusa SSH", f"medusa -h {qhost} {user_flag_med} -P {_wl_path(main_wl)} -M ssh -t 4"))
+        commands.append(("ncrack SSH", f"ncrack {'-U ' + _wl_path(user_wl_key) if user_wl_key else '-u ' + user} -P {_wl_path(main_wl)} {qhost}:22"))
+        commands.append(("crackmapexec SMB", f"crackmapexec smb {qhost} {user_flag_cme} -p {_wl_path(main_wl)}"))
     else:
         commands.append(("john", f"john --wordlist={_wl_path(main_wl)} hash.txt"))
         commands.append(("hashcat", f"hashcat -m 0 hash.txt {_wl_path(main_wl)}"))
@@ -708,7 +728,7 @@ def _build_pass_result(target: dict, context: str, lang: str, username: str,
 
 
 def _build_api_result(target: dict, api_type: str, intensity: str) -> dict:
-    url = target["base_path"]
+    url = _q(target["base_path"])
     wordlists = []
 
     if api_type == "graphql":
@@ -728,7 +748,7 @@ def _build_api_result(target: dict, api_type: str, intensity: str) -> dict:
     elif api_type == "swagger":
         swagger_paths = ["/swagger.json", "/openapi.json", "/api-docs", "/swagger/v1/swagger.json", "/v2/api-docs"]
         for sp in swagger_paths:
-            commands.append(("curl swagger", f"curl -s {target['base']}{sp}"))
+            commands.append(("curl swagger", f"curl -s {_q(target['base'] + sp)}"))
 
     return {"wordlists": wordlists, "commands": commands}
 
@@ -902,8 +922,19 @@ def _launch_commands(commands: list[tuple[str, str]]) -> None:
         if launched:
             print(f"\n  Avviati \033[1m{len(commands)}\033[0m comandi in finestre separate")
         else:
-            print("\n  \033[91mNessun terminale trovato (tmux, wt.exe, gnome-terminal, ...).\033[0m")
-            print("  Copia i comandi manualmente dall'elenco sopra.")
+            # headless (SSH senza tmux né terminale grafico): genera uno script
+            import tempfile
+            fd, script_path = tempfile.mkstemp(prefix="sealion_cmds_", suffix=".sh")
+            with os.fdopen(fd, "w") as f:
+                f.write("#!/usr/bin/env bash\nset -x\n")
+                for label, cmd in commands:
+                    f.write(f"\n# ── {label} ──\n{cmd}\n")
+            os.chmod(script_path, 0o755)
+            print("\n  \033[93mNessun terminale trovato (tmux, wt.exe, gnome-terminal, ...).\033[0m")
+            print(f"  \033[92m✓ Comandi salvati nello script:\033[0m {script_path}")
+            print(f"    Eseguilo con:  bash {script_path}")
+            print("    Oppure installa tmux (install basics / sudo apt install tmux) "
+                  "e rilancia wordfind.")
 
 
 def cmd_wordfind_full(args: argparse.Namespace) -> int:
@@ -1541,10 +1572,12 @@ def _build_service_result(proto: str, port: str, host: str, username: str,
     if intensity == "fast":
         wl = _resolve_wl("/usr/share/seclists/Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt")
 
-    user_flag = f"-L {_wl_path(user_wl_key)}" if user_wl_key else f"-l {username}"
-    user_flag_med = f"-U {_wl_path(user_wl_key)}" if user_wl_key else f"-u {username}"
-    user_flag_cme = f"-u {_wl_path(user_wl_key)}" if user_wl_key else f"-u {username}"
-    user_flag_ncr = f"-U {_wl_path(user_wl_key)}" if user_wl_key else f"-u {username}"
+    host = _q(host)
+    user = _q(username)
+    user_flag = f"-L {_wl_path(user_wl_key)}" if user_wl_key else f"-l {user}"
+    user_flag_med = f"-U {_wl_path(user_wl_key)}" if user_wl_key else f"-u {user}"
+    user_flag_cme = f"-u {_wl_path(user_wl_key)}" if user_wl_key else f"-u {user}"
+    user_flag_ncr = f"-U {_wl_path(user_wl_key)}" if user_wl_key else f"-u {user}"
 
     s_flag = f"-s {port} " if port else ""
     host_port = f"{host}:{port}" if port else host
@@ -1571,7 +1604,7 @@ def _build_service_result(proto: str, port: str, host: str, username: str,
         commands.append(("crackmapexec",
             f"crackmapexec winrm {host_port} {user_flag_cme} -p {wl}"))
         commands.append(("evil-winrm (dopo crack)",
-            f"evil-winrm -i {host} -u {username or 'USER'} -p 'PASSWORD'"
+            f"evil-winrm -i {host} -u {_q(username or 'USER')} -p 'PASSWORD'"
             + (f" -P {port}" if port and port != "5985" else "")))
     elif proto == "smb":
         commands.append(("hydra",

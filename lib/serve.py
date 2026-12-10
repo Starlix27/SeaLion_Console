@@ -78,19 +78,34 @@ def _maybe_autofetch() -> None:
         print("  Scaricali con: \033[93mserve fetch\033[0m")
 
 
+def _iface_conf_path():
+    from core.paths import LOG_DIR
+    return LOG_DIR.parent / "serve_iface"
+
+
 def _autostart_server() -> None:
-    """Ask for network interface and start the HTTP server automatically."""
+    """Avvia il server HTTP all'apertura, ricordando l'interfaccia scelta."""
     ifaces = _serve_discover_interfaces()
     if not ifaces:
         print("\033[93m[!]\033[0m Nessuna interfaccia di rete trovata, server non avviato.")
         return
 
-    if len(ifaces) == 1:
+    addrs = {addr for _, addr in ifaces}
+    conf = _iface_conf_path()
+    try:
+        saved = conf.read_text().strip()
+    except OSError:
+        saved = ""
+
+    if saved and saved in addrs:
+        lhost = saved  # scelta ricordata: niente prompt all'avvio
+    elif len(ifaces) == 1:
         lhost = ifaces[0][1]
     else:
         print("\n  Interfacce disponibili:\n")
         for i, (name, addr) in enumerate(ifaces, 1):
             print(f"    [{i}] {name:<12s}  {addr}")
+        print("  \033[90m(la scelta viene ricordata: cambiala con 'serve start')\033[0m")
         print()
         while True:
             try:
@@ -104,6 +119,12 @@ def _autostart_server() -> None:
                 lhost = ifaces[int(choice) - 1][1]
                 break
             print(f"  Inserisci un numero da 1 a {len(ifaces)}.")
+
+    try:
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text(lhost)
+    except OSError:
+        pass
 
     result = _serve_start(lhost=lhost)
     for line in result.splitlines():
@@ -441,6 +462,14 @@ def cmd_serve(args: argparse.Namespace, state=None) -> int:
                         lhost = ifaces[int(choice) - 1][1]
                         break
                     print(f"  Inserisci un numero da 1 a {len(ifaces)}.")
+
+        # ricorda l'interfaccia per il prossimo autostart
+        try:
+            conf = _iface_conf_path()
+            conf.parent.mkdir(parents=True, exist_ok=True)
+            conf.write_text(lhost)
+        except OSError:
+            pass
 
         print(_serve_start(port=port, lhost=lhost, lport=lport))
         _maybe_autofetch()
