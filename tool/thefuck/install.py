@@ -1,4 +1,5 @@
 """Installer for thefuck — correttore di comandi sbagliati."""
+from __future__ import annotations
 
 import os
 import subprocess

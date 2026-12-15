@@ -1,4 +1,5 @@
 """Installer for IVRE — self-hosted alternative to Shodan/ZoomEye/Censys (Docker)."""
+from __future__ import annotations
 
 import shutil
 import subprocess
