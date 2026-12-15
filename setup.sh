@@ -55,4 +55,32 @@ else
 fi
 
 echo ""
+
+# Icona + launcher .desktop (appare nella barra delle applicazioni)
+ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
+APPS_DIR="$HOME/.local/share/applications"
+if [ -f "$SCRIPT_DIR/assets/logo.png" ]; then
+    mkdir -p "$ICON_DIR" "$APPS_DIR"
+    cp "$SCRIPT_DIR/assets/logo.png" "$ICON_DIR/slconsole.png"
+    cat > "$APPS_DIR/slconsole.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=SeaLion Console
+Comment=SeaLion pentesting console
+Exec=$BIN_DIR/slconsole
+Icon=slconsole
+Terminal=true
+Categories=Development;Utility;
+StartupNotify=true
+EOF
+    chmod +x "$APPS_DIR/slconsole.desktop"
+    # Aggiorna cache icone se possibile
+    command -v gtk-update-icon-cache &>/dev/null && gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+    command -v update-desktop-database &>/dev/null && update-desktop-database "$APPS_DIR" 2>/dev/null || true
+    echo "Icona e launcher 'SeaLion Console' installati nel menu applicazioni"
+else
+    echo "[setup] assets/logo.png non trovato — launcher .desktop saltato"
+fi
+
+echo ""
 echo "Installazione completata. Scrivi 'slconsole' o 'sealsay' per avviare."

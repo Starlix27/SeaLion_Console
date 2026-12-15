@@ -91,6 +91,7 @@ def _base_html_static(title: str, body: str, active: str = "") -> str:
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="base-path" content="{BASE}">
 <title>{html.escape(title)} — SeaLion_Web</title>
+<link rel="icon" type="image/png" href="{BASE}assets/favicon.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11/styles/github-dark.min.css">
 <style>{_CSS}</style>
 <script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
@@ -98,7 +99,7 @@ def _base_html_static(title: str, body: str, active: str = "") -> str:
 </head><body>
 <div class="topbar">
 <div class="topbar-left">
-<a href="{BASE}" class="logo"><span class="prompt">$</span> SeaLion<span style="color:var(--text2);font-weight:400;font-size:12px">&nbsp;v{VERSION_HASH}</span></a>
+<a href="{BASE}" class="logo"><img src="{BASE}assets/logo.svg" alt="SeaLion" style="height:28px;width:auto;filter:drop-shadow(0 0 6px rgba(88,166,255,.35))"> SeaLion<span style="color:var(--text2);font-weight:400;font-size:12px">&nbsp;v{VERSION_HASH}</span></a>
 <nav>{nav_html}</nav>
 </div>
 <div class="search-box">
@@ -702,6 +703,14 @@ def build():
 
     # .nojekyll
     _write(out / ".nojekyll", "")
+
+    # Logo assets (topbar + favicon)
+    (out / "assets").mkdir(exist_ok=True)
+    for name in ("logo.svg", "logo.png", "favicon.png"):
+        src = PROJECT_ROOT / "assets" / name
+        if src.is_file():
+            shutil.copy2(src, out / "assets" / name)
+    print("  ✓ assets/ (logo)")
 
     # Home
     _write(out / "index.html", _page_home_static())
