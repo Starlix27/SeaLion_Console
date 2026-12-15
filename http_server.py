@@ -961,10 +961,24 @@ def _discover_notes() -> list[tuple[str, str]]:
     if not NOTES_ROOT.is_dir():
         return []
     acronyms = {"ctf": "CTF", "ssh": "SSH"}
-    return sorted(
-        (p.stem, acronyms.get(p.stem.lower(), p.stem.replace("-", " ").title()))
-        for p in NOTES_ROOT.glob("*.md")
-    )
+    out = []
+    for p in NOTES_ROOT.rglob("*.md"):
+        key = str(p.relative_to(NOTES_ROOT).with_suffix(""))
+        stem = p.stem
+        title = ""
+        try:
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("# "):
+                    title = line[2:].strip()
+                    break
+        except OSError:
+            pass
+        if not title:
+            title = acronyms.get(stem.lower(), stem.replace("-", " ").title())
+        if "/" in key:
+            title = f"{key.split('/', 1)[0].capitalize()} — {title}"
+        out.append((key, title))
+    return sorted(out)
 
 
 def _discover_vulns() -> list[tuple[str, str]]:
@@ -5251,10 +5265,17 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
             self._serve_static(path)
 
     def _serve_md_page(self, section: str, label: str, root: Path, name: str) -> None:
-        if ".." in name or "/" in name:
+        if ".." in name.split("/"):
             self.send_error(403)
             return
         md_file = root / f"{name}.md"
+        try:
+            if not md_file.resolve().is_relative_to(root.resolve()):
+                self.send_error(403)
+                return
+        except (OSError, ValueError):
+            self.send_error(403)
+            return
         if not md_file.is_file():
             self.send_error(404, f"Non trovato: {name}")
             return

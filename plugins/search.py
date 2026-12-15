@@ -127,11 +127,11 @@ def _collect_find_matches(query: str) -> list[tuple[str, str, Path, list[str]]]:
             ctx = _extract_context(text, nq)
             results.append(("tool", tool.name, tool.help_file, ctx))
 
-    for note_file in sorted(NOTES_ROOT.glob("*.md")) if NOTES_ROOT.is_dir() else []:
+    for note_file in sorted(NOTES_ROOT.rglob("*.md")) if NOTES_ROOT.is_dir() else []:
         text = note_file.read_text(encoding="utf-8", errors="replace")
         if nq in text.lower():
             ctx = _extract_context(text, nq)
-            label = NOTES_NAMES.get(note_file.stem, note_file.stem)
+            label = NOTES_NAMES.get(note_file.stem, str(note_file.relative_to(NOTES_ROOT).with_suffix("")))
             results.append(("notes", label, note_file, ctx))
 
     return results

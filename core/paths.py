@@ -5,7 +5,30 @@ import subprocess
 from pathlib import Path
 
 APP_NAME = "SeaLion Console"
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _find_project_root() -> Path:
+    """Trova la root dei dati (VERSION, assets, notes, tool, vuln).
+
+    Funziona sia dal checkout sorgente sia da installazione pip/pipx,
+    dove i dati vengono copiati in <prefix>/share/sealion.
+    """
+    import sys
+
+    candidates = [
+        Path(__file__).resolve().parent.parent,          # checkout sorgente
+        Path(sys.prefix) / "share" / "sealion",          # pip install (venv/pipx)
+        Path.home() / ".local" / "share" / "sealion",    # pip install --user
+        Path("/usr/local/share/sealion"),
+        Path("/usr/share/sealion"),
+    ]
+    for cand in candidates:
+        if (cand / "VERSION").exists():
+            return cand
+    return candidates[0]
+
+
+PROJECT_ROOT = _find_project_root()
 
 _VERSION_FILE = PROJECT_ROOT / "VERSION"
 VERSION = (

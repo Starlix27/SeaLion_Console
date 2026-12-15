@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from core.logging_setup import get_logger
 from core.models import ConsoleState, normalize
@@ -87,7 +88,36 @@ def discover_vulns() -> list[str]:
 def discover_notes() -> list[str]:
     if not NOTES_ROOT.is_dir():
         return []
-    return sorted(p.stem for p in NOTES_ROOT.glob("*.md"))
+    return sorted(
+        str(p.relative_to(NOTES_ROOT).with_suffix(""))
+        for p in NOTES_ROOT.rglob("*.md")
+    )
+
+
+def _find_note_file(key: str) -> Path | None:
+    """Risolve una chiave nota: file singolo o dentro una sottocartella.
+
+    Accetta 'sqli', 'web/sqli' e 'web sqli' (spazi -> '/').
+    """
+    candidates = [
+        NOTES_ROOT / f"{key}.md",
+        NOTES_ROOT / f"{key.replace(' ', '/')}.md",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _note_title(note_file: Path) -> str:
+    """Titolo dalla prima heading '#' del file (fallback: stem)."""
+    try:
+        for line in note_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("# "):
+                return line[2:].strip()
+    except OSError:
+        pass
+    return note_file.stem
 
 
 def _extract_vuln_tools(md_text: str) -> list[str]:
@@ -185,8 +215,13 @@ class NotesPlugin(ConsolePlugin):
         if key in {"list", "*", "all"}:
             md_parts = ["# Note disponibili\n"]
             available = set(discover_notes())
+            top_level = {n for n in available if "/" not in n}
+            grouped: dict[str, list[str]] = {}
+            for note_key in sorted(available - top_level):
+                folder = note_key.split("/", 1)[0]
+                grouped.setdefault(folder, []).append(note_key)
             for cat_name, cat_notes in NOTES_CATEGORIES.items():
-                cat_items = [n for n in cat_notes if n in available]
+                cat_items = [n for n in cat_notes if n in top_level]
                 if not cat_items:
                     continue
                 md_parts.append(f"## {cat_name}\n")
@@ -196,7 +231,7 @@ class NotesPlugin(ConsolePlugin):
                     name = NOTES_NAMES.get(note_key, note_key)
                     md_parts.append(f"| `{note_key}` | {name} |")
                 md_parts.append("")
-            uncategorized = available - {n for ns in NOTES_CATEGORIES.values() for n in ns}
+            uncategorized = top_level - {n for ns in NOTES_CATEGORIES.values() for n in ns}
             if uncategorized:
                 md_parts.append("## Altro\n")
                 md_parts.append("| Chiave | Nome |")
@@ -205,18 +240,39 @@ class NotesPlugin(ConsolePlugin):
                     name = NOTES_NAMES.get(note_key, note_key)
                     md_parts.append(f"| `{note_key}` | {name} |")
                 md_parts.append("")
+            for folder, folder_notes in grouped.items():
+                md_parts.append(f"## {folder.capitalize()}/ — sottocategoria (`notes {folder} <topic>`)\n")
+                md_parts.append("| Chiave | Nome |")
+                md_parts.append("|--------|------|")
+                for note_key in folder_notes:
+                    name = NOTES_NAMES.get(note_key) or _note_title(NOTES_ROOT / f"{note_key}.md")
+                    md_parts.append(f"| `{note_key}` | {name} |")
+                md_parts.append("")
             render_markdown("\n".join(md_parts))
             return 0
 
-        note_file = NOTES_ROOT / f"{key}.md"
+        note_file = _find_note_file(key)
 
-        if not note_file.exists():
+        if note_file is None:
+            # Magari è una sottocartella: elencane il contenuto
+            folder = NOTES_ROOT / key.replace(" ", "/")
+            if folder.is_dir():
+                md_parts = [f"# Note in `{key.replace(' ', '/')}/`\n",
+                            "| Chiave | Nome |", "|--------|------|"]
+                for p in sorted(folder.rglob("*.md")):
+                    rel = str(p.relative_to(NOTES_ROOT).with_suffix(""))
+                    md_parts.append(f"| `{rel}` | {_note_title(p)} |")
+                md_parts.append(f"\nApri con `notes {key} <topic>` (es. `notes {key} "
+                                f"{sorted(x.stem for x in folder.rglob('*.md'))[0]}`).")
+                render_markdown("\n".join(md_parts))
+                return 0
             print(f"Nota '{raw}' non trovata.", file=sys.stderr)
             print("Usa 'notes list' per vedere le note disponibili.")
             return 1
 
         md_text = note_file.read_text(encoding="utf-8", errors="replace")
-        _print_web_link("notes", key)
+        rel_key = str(note_file.relative_to(NOTES_ROOT).with_suffix(""))
+        _print_web_link("notes", rel_key)
         render_markdown(md_text)
         return 0
 

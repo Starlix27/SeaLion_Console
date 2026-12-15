@@ -17,5 +17,9 @@ slconsole = "sealion:main"
 sealsay = "sealion:sealsay_main"
 
 [tool.setuptools]
-packages = ["lib"]
+packages = ["lib", "core", "plugins"]
 py-modules = ["sealion", "http_server"]
+include-package-data = true
+# I data-files (VERSION, assets, data, notes, tool, vuln -> share/sealion)
+# sono generati ricorsivamente in setup.py (i glob di setuptools non
+# attraversano le sottodirectory).

@@ -114,8 +114,31 @@ def test_meta_migration_from_v1():
     assert meta["schema"] == R.SCHEMA_VERSION
 
 
-def test_betrusted_meta_migrates():
-    meta = R.load_meta("betrusted")
+V1_SLUG = "pytest-v1report"
+
+
+@pytest.fixture
+def v1_report():
+    """Report sintetico in formato v1 (sostituisce il vecchio report betrusted,
+    rimosso dal repo: era un residuo di una macchina di esercitazione)."""
+    shutil.rmtree(R.REPORTS_DIR / V1_SLUG, ignore_errors=True)
+    md = R.create_report("Pytest V1Report", "Penetration Test Interno", "grey",
+                         "V1.LOCAL", "1 ottobre 2026", "2 ottobre 2026")
+    assert md.is_file()
+    # sovrascrive il meta con un formato v1 (chiavi nuove assenti)
+    meta = R.load_meta(V1_SLUG)
+    v1 = {"client": meta.get("client", "Pytest V1Report"),
+          "findings": [{"title": f"F{i}", "severity": "medium", "status": "open",
+                        "description": "d", "impact": "i", "remediation": "r",
+                        "refs": ""} for i in range(6)],
+          "scope": meta.get("scope", [])}
+    R.save_meta(V1_SLUG, v1)
+    yield V1_SLUG
+    shutil.rmtree(R.REPORTS_DIR / V1_SLUG, ignore_errors=True)
+
+
+def test_v1_meta_migrates(v1_report):
+    meta = R.load_meta(v1_report)
     assert meta is not None
     assert meta["schema"] == R.SCHEMA_VERSION
     assert isinstance(meta["contacts"]["client"], list)
@@ -292,12 +315,12 @@ def test_end_to_end_build(e2e_report, monkeypatch):
     assert tabs == [str(i) for i in range(1, len(tabs) + 1)]
 
 
-def test_betrusted_still_builds():
-    """Regressione: il report betrusted (formato v1) deve continuare a funzionare."""
-    meta = R.load_meta("betrusted")
+def test_v1_report_still_builds(v1_report):
+    """Regressione: un report in formato v1 deve migrare e compilare."""
+    meta = R.load_meta(v1_report)
     assert meta is not None
-    ok, msg = R.sync_report("betrusted")
+    ok, msg = R.sync_report(v1_report)
     assert ok, msg
-    ok, out = R.build_report("betrusted")
+    ok, out = R.build_report(v1_report)
     assert ok, out
     assert Path(out).is_file()
