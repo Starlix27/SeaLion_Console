@@ -5,6 +5,20 @@ import subprocess
 import sys
 from pathlib import Path
 
+def _pip(*args: str) -> None:
+    """pip install --user con fallback per ambienti externally-managed (PEP 668)."""
+    rc = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--user", *args],
+        check=False,
+    ).returncode
+    if rc != 0:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--user",
+             "--break-system-packages", *args],
+            check=True,
+        )
+
+
 REPO_URL = "https://github.com/quentinhardy/odat.git"
 
 
@@ -30,12 +44,7 @@ def install(dest: Path) -> int:
         subprocess.run(["git", "clone", REPO_URL, str(repo_dir)], check=True)
         subprocess.run(["git", "-C", str(repo_dir), "submodule", "init"], check=False)
         subprocess.run(["git", "-C", str(repo_dir), "submodule", "update"], check=False)
-    subprocess.run(
-        ["python3", "-m", "pip", "install", "--break-system-packages",
-         "python-libnmap", "colorlog", "termcolor", "passlib",
-         "pycryptodome", "openpyxl"],
-        check=True,
-    )
+    _pip('python-libnmap', 'colorlog', 'termcolor', 'passlib', 'pycryptodome', 'openpyxl')
     print("ODAT installato con successo.")
     return 0
 

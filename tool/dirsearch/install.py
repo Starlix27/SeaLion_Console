@@ -5,6 +5,20 @@ import subprocess
 import sys
 from pathlib import Path
 
+def _pip(*args: str) -> None:
+    """pip install --user con fallback per ambienti externally-managed (PEP 668)."""
+    rc = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--user", *args],
+        check=False,
+    ).returncode
+    if rc != 0:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--user",
+             "--break-system-packages", *args],
+            check=True,
+        )
+
+
 
 
 def _apt_update_once(subprocess_mod, os_mod) -> None:
@@ -24,12 +38,7 @@ def install(dest: Path) -> int:
         print("dirsearch installato con successo.")
         return 0
     # Fallback pip: prima --user, poi --break-system-packages (Debian 12+/Kali PEP 668)
-    r = subprocess.run(["pip3", "install", "--user", "dirsearch"], check=False)
-    if r.returncode != 0:
-        subprocess.run(
-            ["pip3", "install", "--break-system-packages", "dirsearch"],
-            check=True,
-        )
+    r = _pip('--user', 'dirsearch', 'pip3', 'install', 'dirsearch')
     print("dirsearch installato con successo via pip.")
     return 0
 
