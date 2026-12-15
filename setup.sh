@@ -60,8 +60,24 @@ echo ""
 ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 APPS_DIR="$HOME/.local/share/applications"
 if [ -f "$SCRIPT_DIR/assets/logo.png" ]; then
-    mkdir -p "$ICON_DIR" "$APPS_DIR"
+    mkdir -p "$ICON_DIR" "$APPS_DIR" "$HOME/.local/share/pixmaps"
     cp "$SCRIPT_DIR/assets/logo.png" "$ICON_DIR/slconsole.png"
+    # Fallback pixmaps (alcuni DE non scansionano hicolor senza index.theme)
+    cp "$SCRIPT_DIR/assets/logo.png" "$HOME/.local/share/pixmaps/slconsole.png"
+    # index.theme minimo, senza il quale gtk-update-icon-cache fallisce
+    if [ ! -f "$HOME/.local/share/icons/hicolor/index.theme" ]; then
+        cat > "$HOME/.local/share/icons/hicolor/index.theme" <<'ICONEOF'
+[Icon Theme]
+Name=Hicolor
+Comment=Fallback icon theme
+Hidden=true
+Directories=256x256/apps
+
+[256x256/apps]
+Size=256
+Type=Fixed
+ICONEOF
+    fi
     cat > "$APPS_DIR/slconsole.desktop" <<EOF
 [Desktop Entry]
 Type=Application
