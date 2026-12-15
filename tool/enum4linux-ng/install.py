@@ -33,7 +33,7 @@ def install(dest: Path) -> int:
         subprocess.run(["git", "clone", REPO_URL, str(repo_dir)], check=True)
     req = repo_dir / "requirements.txt"
     if req.exists():
-        _pip('-r')
+        _pip('-r', str(req))
     print("enum4linux-ng installato con successo.")
     return 0
 

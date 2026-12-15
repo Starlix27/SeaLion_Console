@@ -38,7 +38,7 @@ def install(dest: Path) -> int:
         print("dirsearch installato con successo.")
         return 0
     # Fallback pip: prima --user, poi --break-system-packages (Debian 12+/Kali PEP 668)
-    r = _pip('--user', 'dirsearch', 'pip3', 'install', 'dirsearch')
+    _pip('dirsearch')
     print("dirsearch installato con successo via pip.")
     return 0
 
