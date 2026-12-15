@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slconsole"
-version = "0.1.0"
+dynamic = ["version"]
 description = "SeaLion Console — personal tool vault for pentesters"
 requires-python = ">=3.10"
 dependencies = []
@@ -23,3 +23,6 @@ include-package-data = true
 # I data-files (VERSION, assets, data, notes, tool, vuln -> share/sealion)
 # sono generati ricorsivamente in setup.py (i glob di setuptools non
 # attraversano le sottodirectory).
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"}
