@@ -99,7 +99,7 @@ def _base_html_static(title: str, body: str, active: str = "") -> str:
 </head><body>
 <div class="topbar">
 <div class="topbar-left">
-<a href="{BASE}" class="logo"><img src="{BASE}assets/logo.svg" alt="SeaLion" style="height:28px;width:auto;filter:drop-shadow(0 0 6px rgba(88,166,255,.35))"> SeaLion<span style="color:var(--text2);font-weight:400;font-size:12px">&nbsp;v{VERSION_HASH}</span></a>
+<a href="{BASE}" class="logo"><img src="{BASE}assets/logo.svg" alt="SeaLion" style="height:28px;width:auto;filter:drop-shadow(0 0 6px rgba(63,185,80,.35))"> SeaLion<span style="color:var(--text2);font-weight:400;font-size:12px">&nbsp;v{VERSION_HASH}</span></a>
 <nav>{nav_html}</nav>
 </div>
 <div class="search-box">
