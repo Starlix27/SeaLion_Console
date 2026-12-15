@@ -1,0 +1,7 @@
+Metadata-Version: 2.4
+Name: slconsole
+Version: 0.3.66
+Summary: SeaLion Console — personal tool vault for pentesters
+Requires-Python: >=3.10
+Provides-Extra: rich
+Requires-Dist: rich; extra == "rich"

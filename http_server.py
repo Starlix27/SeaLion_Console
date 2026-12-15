@@ -975,8 +975,6 @@ def _discover_notes() -> list[tuple[str, str]]:
             pass
         if not title:
             title = acronyms.get(stem.lower(), stem.replace("-", " ").title())
-        if "/" in key:
-            title = f"{key.split('/', 1)[0].capitalize()} — {title}"
         out.append((key, title))
     return sorted(out)
 
@@ -1118,6 +1116,22 @@ vertical-align:middle;line-height:1.5}}
     }}
   }});
 }})();
+</script>
+<script>
+// Apri i link esterni in una nuova finestra/tab
+document.addEventListener('click',function(e){{
+  const a=e.target.closest&&e.target.closest('a[href^="http"]');
+  if(!a)return;
+  let url;
+  try{{url=new URL(a.href);}}catch(_){{return;}}
+  if(url.host===location.host)return;
+  e.preventDefault();
+  window.open(a.href,'_blank','noopener');
+}});
+// Marca comunque i link esterni gia presenti nel DOM
+document.querySelectorAll('a[href^="http"]').forEach(a=>{{
+  try{{if(new URL(a.href).host!==location.host){{a.target='_blank';a.rel='noopener';}}}}catch(_){{}}
+}});
 </script>
 <div id="sl-toast"></div>
 <script>
@@ -1646,9 +1660,22 @@ def _page_home() -> str:
     return _base_html("Home", body, active="home")
 
 
-def _page_list(title: str, section: str, items: list[tuple[str, str]], descriptions: dict[str, str] | None = None) -> str:
+def _page_list(title: str, section: str, items: list[tuple[str, str]], descriptions: dict[str, str] | None = None, group_subfolders: bool = True) -> str:
     lis = ""
+    groups: dict[str, int] = {}
+    top_items: list[tuple[str, str]] = []
     for key, name in items:
+        if group_subfolders and "/" in key:
+            sub = key.split("/", 1)[0]
+            groups[sub] = groups.get(sub, 0) + 1
+        else:
+            top_items.append((key, name))
+    for sub in sorted(groups):
+        label = sub.replace("-", " ").capitalize()
+        lis += (f'<li><a href="/{section}/{sub}/"><span class="item-name">&#128193; '
+                f'{html.escape(label)}</span>'
+                f'<span class="item-desc">&mdash; {groups[sub]} appunti</span></a></li>\n')
+    for key, name in top_items:
         desc = ""
         if descriptions and key in descriptions:
             desc = f'<span class="item-desc">&mdash; {html.escape(descriptions[key])}</span>'
@@ -5160,7 +5187,13 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         elif path == "/notes":
             self._send_html(_page_list("Notes", "notes", _discover_notes()))
         elif path.startswith("/notes/"):
-            self._serve_md_page("notes", "Notes", NOTES_ROOT, path[7:])
+            sub = path[7:].strip("/")
+            if sub and "/" not in sub and (NOTES_ROOT / sub).is_dir():
+                sub_items = [(k, n) for k, n in _discover_notes() if k.startswith(sub + "/")]
+                label = sub.replace("-", " ").capitalize()
+                self._send_html(_page_list(f"Notes — {label}", "notes", sub_items, group_subfolders=False))
+            else:
+                self._serve_md_page("notes", "Notes", NOTES_ROOT, path[7:])
         elif path == "/vuln":
             self._send_html(_page_list("Vuln", "vuln", _discover_vulns()))
         elif path.startswith("/vuln/"):

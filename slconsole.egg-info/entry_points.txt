@@ -1,0 +1,3 @@
+[console_scripts]
+sealsay = sealion:sealsay_main
+slconsole = sealion:main

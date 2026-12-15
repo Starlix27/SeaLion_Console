@@ -154,6 +154,21 @@ def _base_html_static(title: str, body: str, active: str = "") -> str:
   }});
 }})();
 </script>
+<script>
+// Apri i link esterni in una nuova finestra/tab
+document.addEventListener('click',function(e){{
+  const a=e.target.closest&&e.target.closest('a[href^="http"]');
+  if(!a)return;
+  let url;
+  try{{url=new URL(a.href);}}catch(_){{return;}}
+  if(url.host===location.host)return;
+  e.preventDefault();
+  window.open(a.href,'_blank','noopener');
+}});
+document.querySelectorAll('a[href^="http"]').forEach(a=>{{
+  try{{if(new URL(a.href).host!==location.host){{a.target='_blank';a.rel='noopener';}}}}catch(_){{}}
+}});
+</script>
 </body></html>"""
 
 
@@ -723,6 +738,11 @@ def build():
     # Notes
     notes = _discover_notes()
     _write(out / "notes" / "index.html", _page_list("Notes", "notes", notes))
+    subs = sorted({s.split("/", 1)[0] for s, _ in notes if "/" in s})
+    for sub in subs:
+        sub_items = [(k, n) for k, n in notes if k.startswith(sub + "/")]
+        label = sub.replace("-", " ").capitalize()
+        _write(out / "notes" / sub / "index.html", _page_list(f"Notes — {label}", "notes", sub_items, group_subfolders=False))
     for stem, display in notes:
         md = (NOTES_ROOT / f"{stem}.md").read_text(encoding="utf-8", errors="replace")
         _write(out / "notes" / stem / "index.html", _page_md("notes", "Notes", stem, md))
