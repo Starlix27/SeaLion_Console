@@ -1041,7 +1041,7 @@ def _base_html(title: str, body: str, active: str = "") -> str:
     return f"""<!DOCTYPE html>
 <html lang="it"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦭</text></svg>">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
 <title>{html.escape(title)} — SeaLion_Web</title>
 <link rel="stylesheet" href="{_CSS_HLJS}">
 <style>{_CSS}</style>
@@ -1064,7 +1064,7 @@ vertical-align:middle;line-height:1.5}}
 </head><body>
 <div class="topbar">
 <div class="topbar-left">
-<a href="/" class="logo"><span class="prompt">&gt;_</span> SeaLion_Web</a>
+<a href="/" class="logo"><img src="/assets/logo.svg" alt="SeaLion" style="height:28px;width:auto;filter:drop-shadow(0 0 6px rgba(63,185,80,.35))"> SeaLion_Web</a>
 <nav>{nav_html}</nav>
 </div>
 <div class="topbar-right">
