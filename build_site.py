@@ -725,7 +725,11 @@ def build():
         src = PROJECT_ROOT / "assets" / name
         if src.is_file():
             shutil.copy2(src, out / "assets" / name)
-    print("  ✓ assets/ (logo)")
+    # Vendor JS/CSS (marked, hljs) per il rendering offline
+    vendor_src = PROJECT_ROOT / "assets" / "vendor"
+    if vendor_src.is_dir():
+        shutil.copytree(vendor_src, out / "assets" / "vendor", dirs_exist_ok=True)
+    print("  ✓ assets/ (logo + vendor)")
 
     # Home
     _write(out / "index.html", _page_home_static())

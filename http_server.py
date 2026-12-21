@@ -892,9 +892,14 @@ vertical-align:top;word-break:break-all}
 }
 """
 
-_JS_MARKED = "https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"
-_JS_HLJS = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"
-_CSS_HLJS = "https://cdn.jsdelivr.net/npm/highlight.js@11/styles/github-dark.min.css"
+# Asset JS/CSS serviti prima in locale (assets/vendor) con fallback automatico
+# sulla CDN: SLWeb funziona anche offline / sotto VPN senza Internet.
+_JS_MARKED = "/assets/vendor/marked.min.js"
+_JS_MARKED_CDN = "https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"
+_JS_HLJS = "/assets/vendor/hljs.min.js"
+_JS_HLJS_CDN = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"
+_CSS_HLJS = "/assets/vendor/hljs-github-dark.min.css"
+_CSS_HLJS_CDN = "https://cdn.jsdelivr.net/npm/highlight.js@11/styles/github-dark.min.css"
 
 
 def _load_tips() -> list[str]:
@@ -1041,7 +1046,7 @@ def _base_html(title: str, body: str, active: str = "") -> str:
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <title>{html.escape(title)} — SeaLion_Web</title>
-<link rel="stylesheet" href="{_CSS_HLJS}">
+<link rel="stylesheet" href="{_CSS_HLJS}" onerror="this.onerror=null;this.href='{_CSS_HLJS_CDN}'">
 <style>{_CSS}</style>
 <style>
 #sl-toast{{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);
@@ -1058,7 +1063,9 @@ vertical-align:middle;line-height:1.5}}
 .copyable:hover code{{color:var(--accent)}}
 </style>
 <script src="{_JS_MARKED}"></script>
+<script>if(typeof marked==='undefined')document.write('<script src="{_JS_MARKED_CDN}"><\\/script>')</script>
 <script src="{_JS_HLJS}"></script>
+<script>if(typeof hljs==='undefined')document.write('<script src="{_JS_HLJS_CDN}"><\\/script>')</script>
 </head><body>
 <div class="topbar">
 <div class="topbar-left">
@@ -5212,7 +5219,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_html(_page_static_edit(name))
         elif path.startswith("/assets/"):
             name = path[8:]
-            if ".." in name or "/" in name:
+            if ".." in name.split("/"):
                 self.send_error(403)
             else:
                 self._serve_asset(name)
