@@ -49,6 +49,140 @@
         "L'alias in ~/.bashrc/~/.zshrc viene aggiunto automaticamente dall'installer"
       ],
       "source": "https://github.com/nvbn/thefuck"
+    },
+    {
+      "name": "kerbrute",
+      "install": "vedi tool/kerbrute/install.py",
+      "help_text": "Enum utenti e spraying via Kerberos (no lockout)",
+      "aliases": [],
+      "category": "ad",
+      "notes": [
+        "userenum -d dominio --dc IP users.txt"
+      ],
+      "source": "https://github.com/ropnop/kerbrute"
+    },
+    {
+      "name": "responder",
+      "install": "vedi tool/responder/install.py",
+      "help_text": "Poisoning LLMNR/NBT-NS e cattura hash NetNTLMv2",
+      "aliases": [],
+      "category": "ad",
+      "notes": [
+        "sudo responder -I tun0"
+      ],
+      "source": "https://github.com/lgandx/Responder"
+    },
+    {
+      "name": "bloodhound",
+      "install": "vedi tool/bloodhound/install.py",
+      "help_text": "Mappatura AD a grafi; collector bloodhound-python da Linux",
+      "aliases": [
+        "bloodhound-python"
+      ],
+      "category": "ad",
+      "notes": [
+        "bloodhound-python -u u -p p -d dom -ns DC -c All --zip"
+      ],
+      "source": "https://github.com/SpecterOps/BloodHound"
+    },
+    {
+      "name": "sharphound",
+      "install": "tool Windows: vedi tool/sharphound/install.py",
+      "help_text": "Collector BloodHound Windows (delivery su target)",
+      "aliases": [],
+      "category": "ad",
+      "notes": [
+        "SharpHound.exe --CollectionMethods All --ExcludeDCs"
+      ],
+      "source": "https://github.com/SpecterOps/SharpHound"
+    },
+    {
+      "name": "mimikatz",
+      "install": "tool Windows: vedi tool/mimikatz/install.py",
+      "help_text": "Dump credenziali Windows: LSASS, SAM, vault, cache",
+      "aliases": [],
+      "category": "ad",
+      "notes": [
+        "privilege::debug → sekurlsa::logonpasswords"
+      ],
+      "source": "https://github.com/gentilkiwi/mimikatz"
+    },
+    {
+      "name": "trufflehog",
+      "install": "vedi tool/trufflehog/install.py",
+      "help_text": "Cerca segreti nella history dei repo Git",
+      "aliases": [],
+      "category": "recon",
+      "notes": [
+        "trufflehog git file:///path/repo"
+      ],
+      "source": "https://github.com/trufflesecurity/trufflehog"
+    },
+    {
+      "name": "fping",
+      "install": "sudo apt install fping",
+      "help_text": "Host discovery ICMP su intere subnet",
+      "aliases": [],
+      "category": "recon",
+      "notes": [
+        "fping -agq 10.0.0.0/24"
+      ],
+      "source": ""
+    },
+    {
+      "name": "rpcclient",
+      "install": "sudo apt install smbclient",
+      "help_text": "Enum RPC via null session: utenti, gruppi, policy",
+      "aliases": [],
+      "category": "ad",
+      "notes": [
+        "rpcclient -U \"\" IP -N → enumdomusers"
+      ],
+      "source": ""
+    },
+    {
+      "name": "powerview",
+      "install": "tool Windows: vedi tool/powerview/install.py",
+      "help_text": "Enum AD offensiva in PowerShell (PowerSploit)",
+      "aliases": [],
+      "category": "ad",
+      "notes": [
+        "Get-DomainUser -SPN, -AdminCount"
+      ],
+      "source": "https://github.com/PowerShellMafia/PowerSploit"
+    },
+    {
+      "name": "rubeus",
+      "install": "tool Windows: vedi tool/rubeus/install.py",
+      "help_text": "Suite Kerberos: asreproast, kerberoast, asktgt, ptt",
+      "aliases": [],
+      "category": "ad",
+      "notes": [
+        "Rubeus.exe asreproast"
+      ],
+      "source": "https://github.com/GhostPack/Rubeus"
+    },
+    {
+      "name": "chisel",
+      "install": "vedi tool/chisel/install.py",
+      "help_text": "Tunnel SOCKS su HTTP per pivoting",
+      "aliases": [],
+      "category": "pivoting",
+      "notes": [
+        "chisel server --port 8080 --reverse"
+      ],
+      "source": "https://github.com/jpillora/chisel"
+    },
+    {
+      "name": "proxychains",
+      "install": "sudo apt install proxychains4",
+      "help_text": "Proxyfica qualunque tool via SOCKS",
+      "aliases": [],
+      "category": "pivoting",
+      "notes": [
+        "proxychains nxc smb IP"
+      ],
+      "source": ""
     }
   ]
 }
