@@ -14,7 +14,9 @@ import shutil
 import socket
 import ssl
 import subprocess
+import signal
 import tempfile
+import time
 from pathlib import Path
 
 from lib.recon import OUTPUT_LIMIT, append_event
@@ -206,6 +208,7 @@ MAX_PREVIEW_BYTES = 65536
 MAX_PREVIEW_FILES = 25
 MAX_SHARE_ENTRIES = 2000
 TREE_DEPTH = 3
+SMB_BUDGET = 180  # secondi per l'intera sonda SMB
 _ADMIN_SHARES = frozenset({"ADMIN$", "C$", "IPC$"})
 _SMBMAP_FLAGS = ["--timeout", "5", "--no-banner", "--no-color"]
 
@@ -265,6 +268,8 @@ class _SmbProbe:
         self.password = os.environ.get("SLRECON_SMB_PASS", "")
         self.domain = os.environ.get("SLRECON_SMB_DOMAIN", "")
         self.failed = False
+        self.deadline = time.monotonic() + SMB_BUDGET
+        self.expired = False
 
     def event(self, state: str, title: str, **details) -> None:
         append_event(self.scan_dir, "smb", "tcp", 445, state, title,
@@ -286,15 +291,34 @@ class _SmbProbe:
         """Output combinato del comando, o None se fallisce (con warning)."""
         shown = shlex.join("********" if self.password and a == self.password else a
                            for a in cmd)
-        try:
-            result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, timeout=timeout, cwd=cwd)
-            output, code = result.stdout, result.returncode
-        except FileNotFoundError:
-            self.warn(f"{cmd[0]} non installato", shown, f"{cmd[0]}: command not found")
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            if not self.expired:
+                self.expired = True
+                self.warn(f"SMB: raggiunto il limite di {SMB_BUDGET} s, risultati parziali",
+                          shown, "")
             return None
-        except subprocess.TimeoutExpired as exc:
-            output, code = exc.stdout or b"", 124
+        # Output su file e gruppo di processi separato: allo scadere si chiude
+        # tutto, senza aspettare eventuali figli rimasti appesi.
+        with tempfile.TemporaryFile() as out:
+            try:
+                process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out,
+                                           stderr=subprocess.STDOUT, cwd=cwd,
+                                           start_new_session=True)
+            except FileNotFoundError:
+                self.warn(f"{cmd[0]} non installato", shown, f"{cmd[0]}: command not found")
+                return None
+            try:
+                code = process.wait(min(timeout, left))
+            except subprocess.TimeoutExpired:
+                code = 124
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            process.wait()
+            out.seek(0)
+            output = out.read()
         text = _clean(output.decode("utf-8", errors="replace"))
         with open(self.raw, "a", encoding="utf-8", errors="replace") as handle:
             handle.write(f"$ {shown}\n{text}\n\n")
@@ -412,7 +436,7 @@ class _SmbProbe:
             if (is_dir or Path(path).suffix.lower() not in TEXT_EXTENSIONS
                     and Path(path).name.lower() != ".env"):
                 continue
-            if size > MAX_PREVIEW_BYTES or previews >= MAX_PREVIEW_FILES:
+            if self.expired or size > MAX_PREVIEW_BYTES or previews >= MAX_PREVIEW_FILES:
                 continue
             previews += 1
             self.preview(path, info, user, password)
@@ -462,7 +486,7 @@ class _SmbProbe:
             if "WRITE" in perms:
                 self.recommend("  → WRITABLE! Prova un upload con: put <file>")
         for share in shares:
-            if "READ" in share["permissions"] and (
+            if not self.expired and "READ" in share["permissions"] and (
                     share["name"].upper() not in _ADMIN_SHARES or admin):
                 self.tree(share["name"], user, password)
         return 1 if self.failed else 0

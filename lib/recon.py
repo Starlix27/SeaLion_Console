@@ -655,6 +655,12 @@ def _helper_main(argv: list[str]) -> int:
     elif action == "smb":
         from lib.recon_probes import probe_smb
         return probe_smb(Path(rest[0]), rest[1], Path(rest[2]))
+    elif action == "enum4linux":
+        from lib.recon_summary import enum4linux_events
+        append_events(rest[0], enum4linux_events(Path(rest[1])))
+    elif action == "summary":
+        from lib.recon_summary import summary_text
+        print(summary_text(Path(rest[0])))
     elif action == "finish":
         finish_scan(rest[0], rest[1])
     else:
@@ -737,24 +743,20 @@ def _print_recon_info(profile: str, target: str | None, phase: str | None = None
         port_items: list[tuple[str, str | None]] = [
             ("Host attivo? Se non risponde, i passi successivi usano -Pn",
              f"nmap -sn {shown_target}"),
-            ("Le 1000 porte TCP predefinite (-sT senza root)", f"nmap -sS {shown_target}"),
         ]
+        if profile == "fast":
+            port_items.append(("Le 1000 porte TCP predefinite (-sT senza root)",
+                               f"nmap -Pn -sS {shown_target}"))
         if profile != "fast":
             ports_range = "-r 1-10000 " if profile == "medium" else ""
             nmap_range = "-p 1-10000" if profile == "medium" else "-p-"
             port_items.extend([
-                ("Senza host discovery: mostra cosa sfugge allo scan normale",
-                 f"nmap -Pn {shown_target}"),
-                ("Senza ARP ping: utile in LAN con proxy ARP",
-                 f"nmap --disable-arp-ping {shown_target}"),
-                ("Tutte le porte del profilo in pochi secondi",
-                 f"rustscan -a {shown_target} {ports_range}--ulimit 5000 -b 1500 -t 2000 --greppable"),
+                ("Unica scoperta TCP: ogni porta del profilo viene provata una volta",
+                 f"rustscan -a {shown_target} {ports_range}--ulimit 5000 -b 500 -t 1500 --greppable"),
                 ("Fallback se rustscan non è installato",
-                 f"nmap [-Pn] {nmap_range} --min-rate 2000 {shown_target}"),
-                ("Sistema operativo (root)",
-                 f"nmap [-Pn] -O --osscan-guess -p <porte_tcp> {shown_target}"),
-                ("Oltre l'80% di porte filtered? Distingue filtered da unfiltered (root)",
-                 f"nmap [-Pn] -sA -p <porte> {shown_target}"),
+                 f"nmap [-Pn] {nmap_range} --min-rate 300 --max-rate 1000 --max-retries 2 {shown_target}"),
+                ("Solo con --compare: stesse porte senza ping, senza ARP e con ACK",
+                 f"recon {shown_target} --compare"),
                 ("Solo se il target ha un record AAAA", f"nmap -6 -sS {shown_target}"),
             ])
         port_items.extend([
@@ -992,6 +994,7 @@ def cmd_recon(args: argparse.Namespace, state=None) -> int:
             "  \033[93mrecon <target> --fast\033[0m       Solo top ports + web base\n"
             "  \033[93mrecon <target> --phase web\033[0m  Solo una fase (ports/web/services/report)\n"
             "  \033[93mrecon <target> --no-ping\033[0m    Salta il ping check (-Pn sui passi nmap)\n"
+            "  \033[93mrecon <target> --compare\033[0m    Ripete lo scan TCP con/senza ping e ARP (traffico x3)\n"
             "  \033[93mrecon medium -i\033[0m            I comandi essenziali di MEDIUM, pronti da copiare\n"
             "  \033[93mrecon <target> --medium -i\033[0m Essenziali già risolti per il target\n"
             "  \033[93mrecon <target> -vi\033[0m          TUTTI i comandi con spiegazioni (verbose)\n"
@@ -1089,6 +1092,8 @@ def cmd_recon(args: argparse.Namespace, state=None) -> int:
         cmd_parts.append("--medium")
     if getattr(args, "no_ping", False):
         cmd_parts.append("--no-ping")
+    if getattr(args, "compare", False):
+        cmd_parts.append("--compare")
     if phase:
         cmd_parts.extend(["--phase", phase])
 

@@ -65,6 +65,7 @@ class ReconPlugin(ConsolePlugin):
         p.add_argument("--wordlists", action="store_true", default=False)
         p.add_argument("--phase", default=None)
         p.add_argument("--no-ping", action="store_true", default=False)
+        p.add_argument("--compare", action="store_true", default=False)
         return p
 
     def run(self, args: argparse.Namespace, state: ConsoleState) -> int:

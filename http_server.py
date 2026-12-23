@@ -964,6 +964,17 @@ def _parse_fish_art() -> list[str]:
     return arts
 
 
+def _find_md(root: Path, name: str) -> str | None:
+    """Pagina corrispondente a un indirizzo scritto con .md, con maiuscole
+    diverse o relativo a un'altra nota (AD/README/ad-basics.md)."""
+    keys = {str(p.relative_to(root).with_suffix("")).lower():
+            str(p.relative_to(root).with_suffix("")) for p in root.rglob("*.md")}
+    wanted = re.sub(r"\.md$", "", name.strip("/"), flags=re.I).lower()
+    parent, _, last = wanted.rpartition("/")
+    sibling = f"{parent.rpartition('/')[0]}/{last}".strip("/") if parent in keys else ""
+    return keys.get(wanted) or keys.get(sibling)
+
+
 def _discover_notes() -> list[tuple[str, str]]:
     if not NOTES_ROOT.is_dir():
         return []
@@ -1711,6 +1722,16 @@ def _page_md(section: str, section_label: str, name: str, md_text: str) -> str:
 <div class="md-content" id="md-target"></div>
 <script>
 document.getElementById('md-target').innerHTML=marked.parse(`{safe_md}`);
+// "altra-nota.md" nel Markdown è relativo alla cartella del file, non alla pagina.
+(function(){{
+  const meta=document.querySelector('meta[name="base-path"]'), base=meta?meta.content:'/';
+  const dir=new URL(base+{json.dumps(section + "/" + name.rpartition("/")[0])}.replace(/\\/?$/,'/'),location.href);
+  document.querySelectorAll('#md-target a[href]').forEach(a=>{{
+    const href=a.getAttribute('href');
+    if(/^([a-z][a-z0-9+.-]*:|\\/|#)/i.test(href)||!/\\.md(#.*)?$/i.test(href))return;
+    a.href=new URL(href,dir).href.replace(/\\.md(?=#|$)/i,'/');
+  }});
+}})();
 document.querySelectorAll('#md-target pre code').forEach(el=>{{if(typeof hljs!=='undefined')hljs.highlightElement(el);}});
 document.querySelectorAll('#md-target table').forEach(t=>{{const w=document.createElement('div');w.className='table-scroll';t.parentNode.insertBefore(w,t);w.appendChild(t);}});
 (function(){{
@@ -2256,6 +2277,23 @@ border-bottom:1px solid var(--border);font-size:13px;align-items:start}
 .rc-kv span:nth-child(even){overflow-wrap:anywhere}
 .rc-ev pre{background:var(--code-bg);border:1px solid var(--border);border-radius:4px;padding:8px 10px;
 margin-top:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow-y:auto}
+.rc-tabs{display:flex;gap:6px;margin:8px 0}
+.rc-card{border:1px solid var(--border);border-left:4px solid var(--border);border-radius:6px;
+background:var(--surface);margin:12px 0;padding:14px 16px}
+.rc-card.warn{border-left-color:var(--yellow)}.rc-card.high{border-left-color:var(--red)}
+.rc-card h2{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:0;font-size:15px;border:0;padding:0}
+.rc-card h2 b{font-size:20px;color:var(--accent)}
+.rc-card h2 .sw{color:var(--text2);font-weight:400;overflow-wrap:anywhere}
+.rc-card p{margin:8px 0 10px;line-height:1.55;font-size:14px;max-width:85ch;overflow-wrap:anywhere}
+.rc-found{display:grid;grid-template-columns:minmax(130px,max-content) 1fr;gap:6px 16px;font-size:13px;
+border-top:1px solid var(--border);padding-top:10px;margin:0}
+.rc-found dt{color:var(--text2)}.rc-found dt.warn{color:var(--yellow)}.rc-found dt.high{color:var(--red);font-weight:600}
+.rc-found dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.rc-found summary{cursor:pointer;color:var(--text2)}
+.rc-next{margin:10px 0 0;padding-left:18px;font-size:13px}.rc-next li{margin:2px 0}
+.rc-foot{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12px;color:var(--text2)}
+.rc-foot button{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font:inherit}
+@media(max-width:600px){.rc-found{grid-template-columns:1fr;gap:2px}.rc-found dd{margin-bottom:8px}}
 .rc-empty{padding:28px;text-align:center;color:var(--text2);font-size:13px}
 @media(max-width:768px){.rc-wrap{padding:12px 12px 60px}.rc-head{position:static}
 .rc-ev{grid-template-columns:auto auto 1fr}.rc-ev .ttl{grid-column:1/-1}}
@@ -2321,7 +2359,7 @@ var STATES=['open','filtered','open|filtered','diff','smb-signing','share-entry'
 var $=function(id){return document.getElementById(id);};
 var events=[], meta=null, last=0, skew=0, limit=PAGE;
 var ports=new Map(), states=new Set(STATES), counts={};
-var KEYS=['type','port','state','q'], filter={};
+var KEYS=['type','port','state','q'], filter={}, view='ports', summary=null;
 
 function el(tag,cls,text){
   var n=document.createElement(tag);
@@ -2333,11 +2371,72 @@ function readUrl(){
   var p=new URLSearchParams(location.search);
   KEYS.forEach(function(k){filter[k]=p.get(k)||'';});
   if(filter.type==='warnings')filter.type='warning';
+  view=p.get('view')==='log'||KEYS.some(function(k){return filter[k];})?'log':'ports';
+}
+function showView(){
+  $('rc-log').hidden=view!=='log'; $('rc-cards').hidden=view!=='ports';
+  [['rc-tab-ports','ports'],['rc-tab-log','log']].forEach(function(t){
+    $(t[0]).classList.toggle('sel',view===t[1]);
+    $(t[0]).setAttribute('aria-pressed',view===t[1]?'true':'false');
+  });
+}
+function setView(v){
+  view=v;
+  if(v==='ports')KEYS.forEach(function(k){filter[k]='';});
+  setFilter('q',filter.q); showView();
+}
+function items(f){
+  var dd=el('dd'), list=f.items, first=list.slice(0,6), rest=list.slice(6);
+  first.forEach(function(t){dd.appendChild(el('div',null,t));});
+  if(rest.length||f.more){
+    var d=el('details'); d.dataset.key=f.label;
+    d.appendChild(el('summary',null,'altri '+(rest.length+(f.more||0))));
+    rest.forEach(function(t){d.appendChild(el('div',null,t));});
+    if(f.more)d.appendChild(el('div',null,'… '+f.more+' non mostrati: vedi il registro eventi'));
+    dd.appendChild(d);
+  }
+  return dd;
+}
+function card(p){
+  var c=el('section','rc-card '+p.level), h=el('h2'); c.dataset.port=p.port+'/'+p.proto;
+  h.appendChild(el('b',null,p.port+'/'+p.proto)); h.appendChild(el('span',null,p.service));
+  if(p.software)h.appendChild(el('span','sw',p.software+(p.extra?' ('+p.extra+')':'')));
+  c.appendChild(h); c.appendChild(el('p',null,p.caption));
+  if(p.findings.length){
+    var dl=el('dl','rc-found');
+    p.findings.forEach(function(f){dl.appendChild(el('dt',f.level,f.label)); dl.appendChild(items(f));});
+    c.appendChild(dl);
+  }
+  if(p.next.length){
+    var ul=el('ul','rc-next'); p.next.forEach(function(t){ul.appendChild(el('li',null,t));});
+    c.appendChild(ul);
+  }
+  var foot=el('div','rc-foot'), log=el('button',null,'Eventi di questa porta'); log.type='button';
+  log.addEventListener('click',function(){view='log';setFilter('port',String(p.port));showView();window.scrollTo(0,0);});
+  foot.appendChild(log);
+  if(p.failed_checks)foot.appendChild(el('span',null,(p.failed_checks===1?'1 controllo non riuscito':p.failed_checks+' controlli non riusciti')+': dati forse incompleti'));
+  c.appendChild(foot);
+  return c;
+}
+function renderCards(){
+  var box=$('rc-cards'), key=JSON.stringify([summary,meta.status]);
+  if(box._key===key)return; box._key=key;
+  // Le voci aperte restano aperte quando arrivano nuovi risultati.
+  var open=new Set(Array.from(box.querySelectorAll('details[open]')).map(function(d){
+    return d.closest('.rc-card').dataset.port+d.dataset.key;}));
+  var list=(summary&&summary.ports)||[], nodes=[];
+  ((summary&&summary.host)||[]).forEach(function(h){nodes.push(el('div','dim',h.label+': '+h.text));});
+  nodes=nodes.concat(list.map(card));
+  if(!list.length)nodes.push(el('p','rc-empty',meta.status==='running'?'Ricerca delle porte in corso…':'Nessuna porta aperta trovata.'));
+  box.replaceChildren.apply(box,nodes);
+  box.querySelectorAll('details').forEach(function(d){
+    if(open.has(d.closest('.rc-card').dataset.port+d.dataset.key))d.open=true;});
 }
 function setFilter(key,value){
   filter[key]=value;
   var p=new URLSearchParams();
   KEYS.forEach(function(k){if(filter[k])p.set(k,filter[k]);});
+  if(view==='log'&&!p.toString())p.set('view','log');
   var qs=p.toString();
   history.replaceState(null,'',location.pathname+(qs?'?'+qs:''));
   limit=PAGE; renderHead(); renderEvents();
@@ -2477,7 +2576,7 @@ function tick(){
   $('rc-time').textContent=(h?h+':'+pad(Math.floor(s%3600/60)):Math.floor(s/60))+':'+pad(s%60);
 }
 function poll(){
-  fetch(API+'?after='+last,{cache:'no-store'}).then(function(r){
+  fetch(API+'?summary=1&after='+last,{cache:'no-store'}).then(function(r){
     if(!r.ok)throw new Error('HTTP '+r.status);
     var date=Date.parse(r.headers.get('Date')); if(date)skew=date-Date.now();
     return r.json();
@@ -2491,6 +2590,8 @@ function poll(){
         ports.set(e.port,e.proto&&e.proto!=='tcp'?e.port+'/'+e.proto:String(e.port));
     });
     events=events.concat(d.events);
+    if(d.summary)summary=d.summary;
+    renderCards();
     renderHead(); tick(); addRows(d.events);
     // La risposta è limitata: finché arrivano eventi si continua subito.
     if(progressed&&d.events.length)setTimeout(poll,meta.status==='running'?POLL:0);
@@ -2510,13 +2611,15 @@ $('rc-reset').addEventListener('click',function(){
   KEYS.forEach(function(k){filter[k]='';}); $('rc-q').value=''; setFilter('q','');
 });
 $('rc-more').addEventListener('click',function(){limit+=PAGE;renderEvents();});
-window.addEventListener('popstate',function(){readUrl();renderHead();renderEvents();});
+$('rc-tab-ports').addEventListener('click',function(){setView('ports');});
+$('rc-tab-log').addEventListener('click',function(){setView('log');});
+window.addEventListener('popstate',function(){readUrl();showView();renderHead();renderEvents();});
 function offset(){
   var bar=document.querySelector('.topbar');
   if(bar)document.documentElement.style.setProperty('--rc-top',bar.offsetHeight+'px');
 }
 window.addEventListener('resize',offset); offset();
-readUrl();
+readUrl(); showView();
 var clock=setInterval(tick,1000);
 poll();
 })();
@@ -2530,6 +2633,11 @@ def _page_recon_scan(scan_id: str) -> str:
 <div class="rc-title"><b>#{scan_id}</b> <span id="rc-target"></span> <span class="dim" id="rc-ip"></span>
 <span class="rc-st" id="rc-status">…</span> <span id="rc-time"></span> <span class="dim" id="rc-step"></span>
 <span class="rc-st error" id="rc-offline" hidden>SLWeb non raggiungibile, riprovo</span></div>
+<div class="rc-tabs"><button class="rc-badge" type="button" id="rc-tab-ports">Porte e servizi</button>
+<button class="rc-badge" type="button" id="rc-tab-log">Registro eventi</button></div>
+</div>
+<div id="rc-cards"></div>
+<div id="rc-log" hidden>
 <div class="rc-badges" id="rc-badges"></div>
 <div class="rc-filters">
 <select id="rc-type" aria-label="Tipo di scan"></select>
@@ -2539,10 +2647,10 @@ def _page_recon_scan(scan_id: str) -> str:
 <span class="log-ts" id="rc-count"></span>
 </div>
 <div class="rc-ports" id="rc-ports"></div>
-</div>
 <div id="rc-events"></div>
 <p class="rc-empty" id="rc-empty">Caricamento…</p>
 <button class="btn" type="button" id="rc-more" hidden></button>
+</div>
 </div>
 <script>{_JS_RECON}</script>"""
     return _base_html(f"Recon #{scan_id}", body, active="recon")
@@ -5611,6 +5719,13 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
                 sub_items = [(k, n) for k, n in _discover_notes() if k.startswith(sub + "/")]
                 label = sub.replace("-", " ").capitalize()
                 self._send_html(_page_list(f"Notes — {label}", "notes", sub_items, group_subfolders=False))
+            elif sub and "/" not in sub and (folder := next(
+                    (d.name for d in NOTES_ROOT.iterdir()
+                     if d.is_dir() and d.name.lower() == sub.lower()), None)):
+                self.send_response(302)
+                self.send_header("Location", f"/notes/{quote(folder)}/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
             else:
                 self._serve_md_page("notes", "Notes", NOTES_ROOT, path[7:])
         elif path == "/vuln":
@@ -5734,7 +5849,14 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(403)
             return
         if not md_file.is_file():
-            self.send_error(404, f"Non trovato: {name}")
+            found = _find_md(root, name)
+            if found:
+                self.send_response(302)
+                self.send_header("Location", f"/{section}/{quote(found)}/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self.send_error(404, "Pagina non trovata")
             return
         md_text = md_file.read_text(encoding="utf-8", errors="replace")
         self._send_html(_page_md(section, label, name, md_text))
@@ -6759,7 +6881,11 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         get = lambda key: qs.get(key, [""])[0]  # noqa: E731
         events, last_seq = read_events(scan_dir, int(after), get("type"), get("port"),
                                        get("state"), get("q"))
-        self._send_json({"meta": meta, "events": events, "last_seq": last_seq})
+        payload = {"meta": meta, "events": events, "last_seq": last_seq}
+        if qs.get("summary", [""])[0] == "1" and events:
+            from lib.recon_summary import port_summaries
+            payload["summary"] = port_summaries(scan_dir)
+        self._send_json(payload)
 
     def _serve_loot_raw(self, name: str) -> None:
         if ".." in name or "/" in name or "\\" in name or "\0" in name:

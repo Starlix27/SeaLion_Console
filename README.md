@@ -343,6 +343,9 @@ slconsole> recon medium -i                    # Mostra il piano senza eseguirlo
 
 ### Archivio delle scansioni
 
+Le porte TCP vengono cercate una sola volta (RustScan, oppure nmap a massimo 1000 pacchetti
+al secondo). `recon <target> --compare` ripete lo scan con e senza ping/ARP, triplicando il traffico.
+
 Ogni scansione riceve un numero progressivo e viene salvata in `recon/<id>/`:
 
 ```
@@ -360,7 +363,8 @@ Con `serve on` le scansioni sono consultabili in tempo reale da SLWeb:
 | Pagina | Contenuto |
 |--------|-----------|
 | `/recon` | Elenco e ricerca per numero (`1`, `#12`, `0012`) o target |
-| `/recon/<id>` | Pagina live, filtrabile: `?type=smb&port=445&state=share&q=password` |
+| `/recon/<id>` | Pagina live: per ogni porta il servizio, una didascalia e che cosa è stato trovato |
+| `/recon/<id>?view=log` | Registro eventi, filtrabile: `?type=smb&port=445&state=share&q=password` |
 | `/api/recon/<id>?after=<seq>` | Stessi eventi in JSON, con gli stessi filtri |
 | `/recon/<id>/raw/<file>` | File grezzo come testo |
 

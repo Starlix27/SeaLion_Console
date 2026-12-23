@@ -94,6 +94,7 @@ FAST=0
 MEDIUM=0
 PHASE=""
 NO_PING=0
+COMPARE=0
 SCAN_NAME=""
 START_TIME=$(date +%s)
 SERVICES_FILE=""
@@ -141,6 +142,10 @@ _SL_TMP=$(mktemp -d 2>/dev/null) || { echo "slrecon: mktemp fallito" >&2; exit 1
 
 # I processi in background ignorano Ctrl+C: vanno fermati esplicitamente.
 _stop_background() {
+  if [ -n "$_RL_PID" ]; then
+    kill -TERM "-$_RL_PID" 2>/dev/null || kill -TERM "$_RL_PID" 2>/dev/null || \
+      $PRIV_CMD kill -TERM "$_RL_PID" 2>/dev/null
+  fi
   if [ -n "$_FG_TOOL_PID" ]; then kill "$_FG_TOOL_PID" 2>/dev/null; fi
   if [ -n "$_PW_WORKERS" ]; then
     for _sb_pid in $_PW_WORKERS; do kill -TERM "$_sb_pid" 2>/dev/null; done
@@ -192,8 +197,15 @@ _ev() { _helper event "$SCAN_DIR" "$@"; }
 # I comandi catturati con $(timeout ...) registrano riga di comando e stderr
 # quando falliscono, così _rec può allegarli al warning.
 timeout() {
-  command timeout "$@" 2>"$_SL_TMP/stderr"
+  # Output su file, non sulla pipe di $(...): un figlio rimasto vivo dopo il
+  # limite di tempo terrebbe aperta la pipe e bloccherebbe la scansione.
+  # setsid: niente terminale, quindi nessun prompt di password in attesa.
+  : > "$_SL_TMP/pid"
+  command $_SETSID_W sh -c 'echo "$$" > "$0"; exec timeout "$@"' "$_SL_TMP/pid" "$@" \
+    > "$_SL_TMP/stdout" 2> "$_SL_TMP/stderr"
   _to_rc=$?
+  _kill_group "$(cat "$_SL_TMP/pid")"
+  cat "$_SL_TMP/stdout"
   cat "$_SL_TMP/stderr" >&2
   if [ "$_to_rc" -ne 0 ]; then
     printf '%s' "timeout $*" > "$_SL_TMP/failed_cmd"
@@ -203,6 +215,14 @@ timeout() {
   fi
   return "$_to_rc"
 }
+
+# Chiude i processi rimasti nel gruppo di un comando già terminato.
+_kill_group() {
+  [ -z "$1" ] || kill -KILL "-$1" 2>/dev/null || true
+}
+_SETSID=""; _SETSID_W=""
+if command -v setsid >/dev/null 2>&1; then _SETSID="setsid"; _SETSID_W="setsid -w"; fi
+_RL_PID=""
 
 # ── Colors ───────────────────────────────────────────────────
 R='\033[1;31m'
@@ -232,6 +252,7 @@ Options:
   --phase <p>   Run single phase: ports, web, services, report
   --name <n>    Label for the scan (default: target)
   --no-ping     Force -Pn on nmap (skip host discovery)
+  --compare     Repeat the TCP scan with/without ping and ARP (3x traffic)
   -h            Show this help
 
 Phases:
@@ -272,6 +293,7 @@ while [ $# -gt 0 ]; do
     --fast) FAST=1; shift ;;
     --medium) MEDIUM=1; shift ;;
     --no-ping) NO_PING=1; shift ;;
+    --compare) COMPARE=1; shift ;;
     --phase) shift; PHASE="$1"; shift ;;
     --name) shift; SCAN_NAME="$1"; shift ;;
     --scan-dir) shift; SCAN_DIR="$1"; shift ;;
@@ -374,18 +396,26 @@ _run_logged() {
   _rl_label="$1"
   _rl_capture="$2"
   shift 2
-  _rl_status_file="$_SL_TMP/run_status"
-  : > "$_rl_status_file"
-  {
-    # `command`: il binario, non la funzione timeout() qui sopra, che
-    # tratterrebbe lo stderr fino alla fine.
-    command "$@"
-    printf "%s\n" "$?" > "$_rl_status_file"
-  } 2>&1 | tee "$_SL_TMP/run_output" | _save_stream "$_rl_capture" | while IFS= read -r _rl_line; do
-    emit "$_rl_line"
-  done
-  _rl_status=$(cat "$_rl_status_file" 2>/dev/null || echo 1)
-  case "$_rl_status" in ''|*[!0-9]*) _rl_status=1 ;; esac
+  _rl_output="$_SL_TMP/run_output"
+  : > "$_rl_output"
+  # Il comando scrive su file e tail lo mostra finché il processo è vivo: se un
+  # suo figlio resta appeso, la scansione prosegue comunque.
+  # `command`: il binario, non la funzione timeout() qui sopra.
+  _rl_setsid=""
+  [ "$1" = "timeout" ] && _rl_setsid="$_SETSID"
+  command $_rl_setsid "$@" > "$_rl_output" 2>&1 &
+  _RL_PID=$!
+  tail -n +1 -s 0.2 -f --pid="$_RL_PID" "$_rl_output" 2>/dev/null | \
+    _save_stream "$_rl_capture" | while IFS= read -r _rl_line; do
+      emit "$_rl_line"
+    done &
+  _rl_view=$!
+  # In attesa con `wait`, così un segnale viene gestito subito.
+  wait "$_RL_PID"
+  _rl_status=$?
+  wait "$_rl_view"
+  [ -z "$_rl_setsid" ] || _kill_group "$_RL_PID"
+  _RL_PID=""
   if [ "$_rl_status" -ne 0 ]; then
     printf '%s' "$*" > "$_SL_TMP/failed_cmd"
     grep -v '^[[:space:]]*$' "$_SL_TMP/run_output" | tail -n 5 | tail -c 600 > "$_SL_TMP/failed_err"
@@ -953,9 +983,10 @@ _nmap_profile() {
   # Creati qui, così restano dell'utente anche quando nmap gira con sudo.
   : > "$_np_xml"; : > "$_np_txt"
   EV_TYPE="$_np_step"; EV_PORT=""
+  case "$_np_step" in host_discovery) _np_limit=60s ;; tcp_full) _np_limit=900s ;; *) _np_limit=300s ;; esac
   _step "$_np_step" running "raw/$_np_step.xml"
   _run_logged "Nmap $_np_step" "$_np_txt" \
-    $PRIV_CMD nmap "$@" --stats-every 10s -oX "$_np_xml" "$TARGET"
+    $PRIV_CMD timeout -k 5s "$_np_limit" nmap "$@" --stats-every 10s -oX "$_np_xml" "$TARGET"
   _np_rc=$?
   if [ "$_np_base" = "-" ]; then
     _helper nmap "$SCAN_DIR" "$_np_step" "$_np_xml" "$_np_rc"
@@ -1008,7 +1039,10 @@ phase_ports() {
 
   PORTS_NORMAL=""; _ports_pn=""; _ports_no_arp=""; _ports_full=""
   if _has nmap; then
-    _scan_tcp_profiles
+    _discover_host
+    if [ "$COMPARE" -eq 1 ]; then _scan_tcp_compare
+    elif [ "$FAST" -eq 1 ]; then _scan_tcp_top
+    fi
   else
     EV_TYPE="tcp_normal"
     warn "nmap not installed — only RustScan discovery is available"
@@ -1036,36 +1070,38 @@ phase_ports() {
   info "Port scan completed ($(_elapsed))"
 }
 
-# host_discovery, tcp_normal, tcp_pn, tcp_no_arp
-_scan_tcp_profiles() {
-  _host_up=1
+# Un solo -sn. Da qui in poi l'host è noto: -Pn evita che ogni nmap lo ripinghi.
+_discover_host() {
   if [ "$NO_PING" -eq 0 ]; then
     section "HOST DISCOVERY"
     _nmap_profile host_discovery - $NMAP_USER -sn
-    if ! grep -q 'Host is up' "$OUTDIR/host_discovery.txt"; then
-      _host_up=0
-      NMAP_BASE="$NMAP_USER -Pn"
-      warn "Host does not answer discovery — adding -Pn to the following nmap steps"
-    fi
+    grep -q 'Host is up' "$OUTDIR/host_discovery.txt" || \
+      warn "Host does not answer discovery — scanning anyway (-Pn)"
+    NMAP_BASE="$NMAP_USER -Pn"
   fi
-
-  section "TCP SCAN — default 1000 ports"
   _tcp_mode="-sT"
   [ "$SUDO_READY" -eq 1 ] && _tcp_mode="-sS"
+}
+
+# --fast: solo le 1000 porte più comuni, al posto di tcp_full.
+_scan_tcp_top() {
+  section "TCP SCAN — default 1000 ports"
+  _nmap_profile tcp_normal - $NMAP_BASE "$_tcp_mode"
+  PORTS_NORMAL="$NMAP_OPEN"
+}
+
+# --compare: ripete le stesse 1000 porte con e senza ping/ARP per vedere come
+# reagisce un firewall. Triplica il traffico, quindi solo su richiesta.
+_scan_tcp_compare() {
+  section "TCP SCAN — comparison profiles"
   _nmap_profile tcp_normal - $NMAP_USER "$_tcp_mode"
   PORTS_NORMAL="$NMAP_OPEN"
-
-  # Con --no-ping tcp_normal usa già -Pn; con --fast serve solo se l'host tace.
-  if [ "$NO_PING" -eq 0 ] && { [ "$FAST" -eq 0 ] || [ "$_host_up" -eq 0 ]; }; then
-    section "TCP SCAN — no host discovery (-Pn)"
+  if [ "$NO_PING" -eq 0 ]; then
     _nmap_profile tcp_pn "$PORTS_NORMAL" $NMAP_USER -Pn
     _ports_pn="$NMAP_OPEN"
   fi
-  if [ "$FAST" -eq 0 ]; then
-    section "TCP SCAN — no ARP ping"
-    _nmap_profile tcp_no_arp "$PORTS_NORMAL" $NMAP_USER --disable-arp-ping
-    _ports_no_arp="$NMAP_OPEN"
-  fi
+  _nmap_profile tcp_no_arp "$PORTS_NORMAL" $NMAP_USER --disable-arp-ping
+  _ports_no_arp="$NMAP_OPEN"
 }
 
 _scan_tcp_full() {
@@ -1080,7 +1116,7 @@ _scan_tcp_full() {
     _step tcp_full running "raw/tcp_full.txt"
     : > "$OUTDIR/tcp_full.txt"
     _run_logged "RustScan TCP discovery" "$OUTDIR/tcp_full.txt" \
-      rustscan -a "$TARGET" $_rs_range --ulimit 5000 -b 1500 -t 2000 --greppable
+      rustscan -a "$TARGET" $_rs_range --ulimit 5000 -b 500 -t 1500 --greppable
     _rs_status=$?
     # greppable: "ip -> [22,80]"
     _ports_full=$(_merge_ports "$(grep -oE '\[[0-9,]+\]' "$OUTDIR/tcp_full.txt" | tr -d '[]')")
@@ -1091,7 +1127,7 @@ _scan_tcp_full() {
     _has nmap && info "RustScan returned no usable result — falling back to nmap"
   fi
   if _has nmap; then
-    _nmap_profile tcp_full - $NMAP_BASE $_nm_range --min-rate 2000
+    _nmap_profile tcp_full - $NMAP_BASE "$_tcp_mode" $_nm_range --min-rate 300 --max-rate 1000 --max-retries 2
     _ports_full=$(_merge_ports "$_ports_full" "$NMAP_OPEN")
   elif [ "$_rs_status" -eq 0 ]; then
     _step tcp_full done
@@ -1100,22 +1136,21 @@ _scan_tcp_full() {
   fi
 }
 
-# service_version e os_detect, solo sulle porte già confermate
+# Versioni e sistema operativo in una sola esecuzione, sulle porte già aperte
 _scan_services() {
   section "SERVICE DETECTION"
   info "Version detection on: $OPEN_TCP_PORTS"
   SERVICES_FILE="$OUTDIR/service_version.txt"
-  _nmap_profile service_version - $NMAP_BASE -sV --version-intensity 5 -p "$OPEN_TCP_PORTS"
+  _sv_os=""
+  [ "$FAST" -eq 0 ] && [ "$SUDO_READY" -eq 1 ] && _sv_os="-O --osscan-guess"
+  _nmap_profile service_version - $NMAP_BASE -sV --version-intensity 5 $_sv_os -p "$OPEN_TCP_PORTS"
+  # Il sistema operativo arriva dalla stessa esecuzione di -sV.
+  [ -n "$_sv_os" ] && _helper nmap "$SCAN_DIR" os_detect "$OUTDIR/service_version.xml" "$_np_rc"
   # Il riepilogo e la scelta delle porte web leggono la tabella ricavata
   # dall'XML; senza helper resta l'output testuale di nmap.
   if [ -n "$SCAN_DIR" ] && _helper services "$OUTDIR/service_version.xml" > "$_SL_TMP/services" \
       && [ -s "$_SL_TMP/services" ]; then
     cp "$_SL_TMP/services" "$SERVICES_FILE"
-  fi
-
-  if [ "$FAST" -eq 0 ] && [ "$SUDO_READY" -eq 1 ]; then
-    section "OS DETECTION"
-    _nmap_profile os_detect - $NMAP_BASE -O --osscan-guess -p "$OPEN_TCP_PORTS"
   fi
 }
 
@@ -1123,7 +1158,7 @@ _scan_services() {
 _scan_conditional() {
   _ack_ports=""
   for _ack_src in tcp_normal tcp_pn; do
-    [ -z "$_ack_ports" ] && [ -s "$OUTDIR/$_ack_src.xml" ] && \
+    [ "$COMPARE" -eq 1 ] && [ -z "$_ack_ports" ] && [ -s "$OUTDIR/$_ack_src.xml" ] && \
       _ack_ports=$(_helper ackports "$OUTDIR/$_ack_src.xml")
   done
   if [ -n "$_ack_ports" ]; then
@@ -1143,7 +1178,7 @@ _scan_conditional() {
     section "IPV6 SCAN"
     _v6_mode="-sT"
     [ "$SUDO_READY" -eq 1 ] && _v6_mode="-sS"
-    _nmap_profile ipv6 - -6 $NMAP_USER "$_v6_mode"
+    _nmap_profile ipv6 - -6 $NMAP_USER -Pn "$_v6_mode"
   fi
 }
 
@@ -1176,10 +1211,10 @@ _nse_run() {
   case "$2" in *,*) ;; *) EV_PORT="$2" ;; esac
   info "NSE on $2/$3: $4"
   if [ "$3" = "udp" ]; then
-    _run_logged "Nmap NSE on $2/udp" "$OUTDIR/$1.txt" $PRIV_CMD nmap $NMAP_BASE -sU \
+    _run_logged "Nmap NSE on $2/udp" "$OUTDIR/$1.txt" $PRIV_CMD timeout -k 5s 120s nmap $NMAP_BASE -sU \
       --script "$4" --script-timeout 30s -p "$2" --stats-every 10s -oX "$_nr_xml" "$TARGET"
   else
-    _run_logged "Nmap NSE on $2/tcp" "$OUTDIR/$1.txt" nmap $NMAP_BASE \
+    _run_logged "Nmap NSE on $2/tcp" "$OUTDIR/$1.txt" timeout -k 5s 180s nmap $NMAP_BASE \
       --script "$4" --script-timeout 30s -p "$2" --stats-every 10s -oX "$_nr_xml" "$TARGET"
   fi
   if [ -n "$EV_PORT" ]; then
@@ -1209,7 +1244,9 @@ _scan_nse() {
       139|445)
         # Stesso servizio: con entrambe aperte basta la 445.
         case "$_p,$OPEN_TCP_PORTS," in 139,*,445,*) continue ;; esac
-        _safe="smb-os-discovery"; _verify="smb-enum-shares,smb-enum-users,smb-vuln-ms17-010" ;;
+        _safe="smb-os-discovery"; _verify="smb-vuln-ms17-010"
+        # Share e utenti li legge già enum4linux: non li si chiede due volte.
+        _has enum4linux-ng || _has enum4linux || _verify="$_verify,smb-enum-shares,smb-enum-users" ;;
       143|993)     _safe="imap-capabilities" ;;
       389|636)     _safe="ldap-rootdse,ldap-search" ;;
       2049)        _safe="nfs-ls,nfs-showmount,nfs-statfs" ;;
@@ -1224,7 +1261,11 @@ _scan_nse() {
       *) case "$_nse_http" in *",$_p,"*) _safe="http" ;; esac ;;
     esac
     if [ "$_safe" = "http" ]; then
-      _safe="http-title,http-headers,http-methods,http-robots.txt"; _verify="http-enum"
+      _safe="http-title,http-headers,http-methods,http-robots.txt"
+      # http-enum prova circa 2000 percorsi: inutile se parte già un dir scan.
+      if [ "$FAST" -eq 1 ] || [ -n "$PHASE" ] || ! { _has feroxbuster || _has gobuster; }; then
+        _verify="http-enum"
+      fi
       [ "$(_web_proto "$_p")" = "https" ] && _safe="$_safe,ssl-cert,ssl-enum-ciphers"
     fi
     case "$_p" in 465|587|993|995) _safe="$_safe,ssl-cert" ;; esac
@@ -1351,7 +1392,9 @@ phase_web() {
     fi
 
     # ── SSL/TLS check ──
-    if [ "$_proto" = "https" ] || [ "$_hp" = "443" ]; then
+    if [ -s "$OUTDIR/nse_${_hp}.txt" ]; then
+      :  # certificato e cipher già letti dagli script NSE
+    elif [ "$_proto" = "https" ] || [ "$_hp" = "443" ]; then
       if _has nmap; then
         info "SSL/TLS cipher check..."
         nmap $NMAP_BASE --script ssl-enum-ciphers --script-timeout 30s -p "$_hp" "$TARGET" 2>/dev/null | grep --line-buffered -E 'TLSv|SSLv|VULNERABLE|WARNING' | while IFS= read -r line; do
@@ -1967,6 +2010,12 @@ _finish_wordlist_companion() {
   while [ ! -f "$_WLC_DONE" ]; do
     sleep 1
     _wlc_elapsed=$((_wlc_elapsed + 1))
+    # Finestra chiusa di forza: nessuno scriverà più il file "done".
+    _wlc_pid=$(cat "$WORDLIST_COMPANION_DIR/pid" 2>/dev/null)
+    if [ -n "$_wlc_pid" ] && ! kill -0 "$_wlc_pid" 2>/dev/null; then
+      sleep 2
+      [ -f "$_WLC_DONE" ] || { warn "Separate wordlist shell is gone"; break; }
+    fi
     if [ $((_wlc_elapsed % 10)) -eq 0 ]; then
       info "Waiting for separate wordlist scan (${_wlc_elapsed}s elapsed)..."
     fi
@@ -1994,7 +2043,7 @@ _finish_wordlist_companion() {
   fi
 
   rm -f "$_WLC_LOG" "$_WLC_RECS" "$_WLC_STATUS" "$_WLC_DONE" "$_WLC_STARTED" \
-    "$WORDLIST_COMPANION_DIR/worker.sh"
+    "$WORDLIST_COMPANION_DIR/worker.sh" "$WORDLIST_COMPANION_DIR/pid"
   rmdir "$WORDLIST_COMPANION_DIR" 2>/dev/null || true
   WORDLIST_COMPANION=0
 }
@@ -2217,24 +2266,29 @@ phase_services() {
     EV_TYPE="smb"
     _step smb running "raw/smb.txt"
     if _has enum4linux-ng; then
-      info "Running enum4linux-ng..."
-      _run_logged "enum4linux-ng" "${OUTDIR:+$OUTDIR/enum4linux.txt}" \
-        timeout -k 5s 120s enum4linux-ng -A "$TARGET"
+      info "Running enum4linux-ng (max 90s)..."
+      # SIGINT: allo scadere del tempo salva comunque quanto raccolto.
+      _e4l_env=""
+      env --default-signal=INT true 2>/dev/null && _e4l_env="env --default-signal=INT"
+      _run_logged "enum4linux-ng" "$OUTDIR/enum4linux.txt" \
+        timeout -s INT -k 5s 90s $_e4l_env enum4linux-ng -A -oJ "$OUTDIR/enum4linux" "$TARGET"
+      _helper enum4linux "$SCAN_DIR" "$OUTDIR/enum4linux.json"
     elif _has enum4linux; then
-      info "Running enum4linux..."
-      _run_logged "enum4linux" "${OUTDIR:+$OUTDIR/enum4linux.txt}" \
-        timeout -k 5s 120s enum4linux -a "$TARGET"
+      info "Running enum4linux (max 90s)..."
+      _run_logged "enum4linux" "$OUTDIR/enum4linux.txt" \
+        timeout -k 5s 90s enum4linux -a "$TARGET"
     else
       warn "enum4linux-ng/enum4linux missing — broad SMB enumeration skipped"
       _rec "[WARN] Broad SMB enumeration skipped (enum4linux missing)"
     fi
 
     if [ -n "$SCAN_DIR" ]; then
-      info "SMB session, signing, shares and readable files..."
-      _helper smb "$SCAN_DIR" "$TARGET" "$_RECS_FILE" > "$_SL_TMP/smb"
-      _smb_status=$?
-      while IFS= read -r _sl; do emit "$_sl"; done < "$_SL_TMP/smb"
-      if [ "$_smb_status" -eq 0 ]; then _step smb done; else _step smb error; fi
+      info "SMB session, signing, shares and readable files (max 180s)..."
+      {
+        PYTHONUNBUFFERED=1 _helper smb "$SCAN_DIR" "$TARGET" "$_RECS_FILE"
+        echo "$?" > "$_SL_TMP/smb_status"
+      } | while IFS= read -r _sl; do emit "$_sl"; done
+      if [ "$(cat "$_SL_TMP/smb_status")" = "0" ]; then _step smb done; else _step smb error; fi
     else
       if _has smbmap; then
         _run_logged "smbmap" "$OUTDIR/smbmap.txt" \
@@ -2326,7 +2380,11 @@ phase_services() {
       _rec "[WARN] Dedicated RDP security check skipped (rdp-sec-check missing)"
     fi
     if _has nmap; then
-    _rdp_raw=$(timeout -k 2s 30s nmap $NMAP_BASE --script rdp-ntlm-info -p 3389 "$TARGET" 2>&1)
+    if [ -s "$OUTDIR/nse_3389.txt" ]; then
+      _rdp_raw=$(cat "$OUTDIR/nse_3389.txt")
+    else
+      _rdp_raw=$(timeout -k 2s 30s nmap $NMAP_BASE --script rdp-ntlm-info -p 3389 "$TARGET" 2>&1)
+    fi
     _rdp_nla_status=$?
     _rdp_nla=$(echo "$_rdp_raw" | grep -i 'Target_Name\|Product_Version\|DNS_Domain') || true
     if [ -n "$_rdp_nla" ]; then
@@ -2660,6 +2718,12 @@ phase_services() {
 phase_report() {
   phase_hdr "REPORT"
 
+  if [ -n "$SCAN_DIR" ]; then
+    section "FINDINGS BY PORT"
+    _helper summary "$SCAN_DIR" > "$_SL_TMP/summary"
+    while IFS= read -r _sl; do emit "$_sl"; done < "$_SL_TMP/summary"
+  fi
+
   section "ATTACK SURFACE SUMMARY"
 
   # Port summary
@@ -2861,6 +2925,7 @@ phase_report() {
 # ══════════════════════════════════════════════════════════════
 
 if [ "$WORDLIST_WORKER" -eq 1 ]; then
+  [ -n "$WORDLIST_WORKER_RECS" ] && echo "$$" > "${WORDLIST_WORKER_RECS%/*}/pid"
   _preflight_dependencies
   phase_wordlists
   _wordlist_worker_status=$?
