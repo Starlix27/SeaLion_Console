@@ -13,7 +13,7 @@
 OUTFILE=""
 SILENT=0
 LOOT=0
-LHOST=""
+LHOST="${LHOST:-}"
 
 usage() {
   cat <<'USAGE'

@@ -89,7 +89,7 @@ OUTDIR=""
 SAVE=0
 LOOT=0
 SILENT=0
-LHOST=""
+LHOST="${LHOST:-}"
 FAST=0
 MEDIUM=0
 PHASE=""
@@ -125,6 +125,9 @@ WORDLIST_WORKER=0
 WORDLIST_WORKER_RECS=""
 WORDLIST_HTTP_PORTS=""
 WORDLIST_COMPANION_DIR=""
+_PW_TMP=""
+_PW_WORKERS=""
+_FG_TOOL_PID=""       # gobuster/ffuf avviati in background dallo shell principale
 
 _stop_sudo_keepalive() {
   if [ -n "$SUDO_KEEPALIVE_PID" ] && kill -0 "$SUDO_KEEPALIVE_PID" 2>/dev/null; then
@@ -136,8 +139,29 @@ _stop_sudo_keepalive() {
 
 _SL_TMP=$(mktemp -d 2>/dev/null) || { echo "slrecon: mktemp fallito" >&2; exit 1; }
 
+# I processi in background ignorano Ctrl+C: vanno fermati esplicitamente.
+_stop_background() {
+  if [ -n "$_FG_TOOL_PID" ]; then kill "$_FG_TOOL_PID" 2>/dev/null; fi
+  if [ -n "$_PW_WORKERS" ]; then
+    for _sb_pid in $_PW_WORKERS; do kill -TERM "$_sb_pid" 2>/dev/null; done
+    for _sb_pid in $_PW_WORKERS; do wait "$_sb_pid" 2>/dev/null; done
+    rm -rf "$_PW_TMP"
+  fi
+  # Il worker wordlist può essere in un altro terminale: si ferma da solo
+  # quando trova il file "stop".
+  if [ "$WORDLIST_COMPANION" -eq 1 ] && [ -d "$WORDLIST_COMPANION_DIR" ]; then
+    : > "$WORDLIST_COMPANION_DIR/stop"
+    _sb_wait=0
+    while [ ! -f "$WORDLIST_COMPANION_DIR/done" ] && [ "$_sb_wait" -lt 8 ]; do
+      sleep 1; _sb_wait=$((_sb_wait + 1))
+    done
+    [ -f "$WORDLIST_COMPANION_DIR/done" ] && rm -rf "$WORDLIST_COMPANION_DIR"
+  fi
+}
+
 _cleanup() {
   _stop_sudo_keepalive
+  _stop_background
   # Uscita prima della fine (Ctrl+C, terminale chiuso, errore): la scansione
   # non deve restare "running" su SLWeb.
   if [ "$WORDLIST_WORKER" -eq 0 ] && [ "$SCAN_CLOSED" -eq 0 ]; then
@@ -504,6 +528,7 @@ _run_gobuster_directory() {
 
   "$@" > "$_gd_fifo" 2>&1 &
   _gd_tool_pid=$!
+  _FG_TOOL_PID=$_gd_tool_pid
 
   stdbuf -oL tr '\r' '\n' < "$_gd_fifo" | while IFS= read -r _gd_line || [ -n "$_gd_line" ]; do
     emit "$_gd_line"
@@ -546,6 +571,7 @@ _run_gobuster_directory() {
 
   wait "$_gd_tool_pid"
   _gd_status=$?
+  _FG_TOOL_PID=""
   wait "$_gd_output_pid" 2>/dev/null || true
   if [ -n "$_gd_input_pid" ]; then
     kill "$_gd_input_pid" 2>/dev/null || true
@@ -617,6 +643,7 @@ _run_ffuf_vhost() {
     -fs "$_vh_baseline_size" -mc 200,302,301,401,403 -t 50 -c -s \
     < /dev/null > "$_vh_fifo" 2>&1 &
   _vh_tool_pid=$!
+  _FG_TOOL_PID=$_vh_tool_pid
 
   stdbuf -oL tr '\r' '\n' < "$_vh_fifo" | while IFS= read -r _vh_line || [ -n "$_vh_line" ]; do
     [ -n "$_vh_line" ] || continue
@@ -658,6 +685,7 @@ _run_ffuf_vhost() {
 
   wait "$_vh_tool_pid"
   _vh_status=$?
+  _FG_TOOL_PID=""
   wait "$_vh_output_pid" 2>/dev/null || true
   if [ -n "$_vh_input_pid" ]; then
     kill "$_vh_input_pid" 2>/dev/null || true
@@ -1743,6 +1771,9 @@ _run_wordlists() {
       [ "$_pw_active" -eq 0 ] && break
 
       _pw_enter=1
+      if [ -n "$WORDLIST_WORKER_RECS" ] && [ -f "${WORDLIST_WORKER_RECS%/*}/stop" ]; then
+        break  # scansione principale interrotta: _cleanup ferma i job
+      fi
       if [ "$_pw_has_tty" -eq 1 ]; then
         if _has python3; then
           python3 -c 'import os,select,sys
@@ -1773,7 +1804,9 @@ sys.exit(0 if ready and os.read(fd, 1) else 1)'
       fi
     done
 
+    if [ "$_pw_active" -gt 0 ]; then exit 143; fi
     for _pw_pid in $_PW_WORKERS; do wait "$_pw_pid" 2>/dev/null || true; done
+    _PW_WORKERS=""
     for _pw_pid in $_PW_READERS; do wait "$_pw_pid" 2>/dev/null || true; done
 
     if [ -f "$_PW_STOPPED" ]; then
@@ -1815,6 +1848,12 @@ sys.exit(0 if ready and os.read(fd, 1) else 1)'
 # its live output and recommendations into a private coordination directory;
 # the main scan imports both before generating the final report.
 _start_wordlist_companion() {
+  # Letto da stdin (curl ... | sh) non esiste un file da rilanciare: le
+  # wordlist restano nella shell principale.
+  if [ ! -f "$0" ]; then
+    info "Script read from stdin — wordlist scans run in the main shell"
+    return 1
+  fi
   WORDLIST_COMPANION_DIR=$(mktemp -d 2>/dev/null || echo "/tmp/.slrecon_wordlists_$$")
   if [ ! -d "$WORDLIST_COMPANION_DIR" ]; then
     mkdir "$WORDLIST_COMPANION_DIR" 2>/dev/null || {

@@ -10,7 +10,7 @@ from __future__ import annotations
 import html
 import base64
 import http.server
-import io
+import itertools
 import json
 import os
 import random
@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 STATIC_ROOT = PROJECT_ROOT / "static"
@@ -52,7 +53,8 @@ _lhost: str = ""
 _lport: int = 2727
 _srv_port: int = 2727
 
-_log_entries: list[dict[str, str]] = []
+_log_entries: list[dict] = []
+_entry_numbers = itertools.count(1)  # condiviso da log server e catch
 _log_lock = threading.Lock()
 _LOG_MAX = 500
 
@@ -1826,8 +1828,8 @@ def _page_static_list() -> str:
 <div class="dc-win" style="display:none">{win_html}</div></div>
 <div class="fsize" style="margin:0 12px">{label}</div>
 <div class="actions">
-<a class="btn" href="/static/edit/{ename}">Apri</a>
-<button class="btn btn-danger" onclick="deleteFile('{ename}')">Elimina</button>
+<a class="btn" href="/static/edit/{quote(name, safe='')}">Apri</a>
+<button class="btn btn-danger" data-name="{ename}" onclick="deleteFile(this.dataset.name)">Elimina</button>
 </div>
 </div>\n"""
 
@@ -1941,7 +1943,7 @@ def _page_static_edit(name: str) -> str:
         editor = f"""<div class="editor-wrap">
 <p style="color:var(--text2);margin:40px 0;text-align:center">
 Questo file è binario e non può essere modificato nel browser.<br>
-<a href="/{ename}" class="btn" style="margin-top:12px">Scarica</a>
+<a href="/{quote(name, safe='')}" class="btn" style="margin-top:12px">Scarica</a>
 </p></div>"""
     else:
         editor = f"""<div class="editor-wrap">
@@ -1954,7 +1956,7 @@ Questo file è binario e non può essere modificato nel browser.<br>
 <span class="fname">{ename}</span>
 <div>
 <span class="save-status" id="save-status"></span>
-<button class="btn btn-primary" id="save-btn" onclick="saveFile()"{"" if not is_binary else ' disabled'}>Salva</button>
+<button class="btn btn-primary" id="save-btn" data-name="{ename}" onclick="saveFile()"{"" if not is_binary else ' disabled'}>Salva</button>
 </div>
 </div>
 {editor}
@@ -1964,7 +1966,7 @@ function saveFile(){{
   const status=document.getElementById('save-status');
   btn.disabled=true;status.textContent='Salvataggio...';
   fetch('/api/static/save',{{method:'POST',headers:{{'Content-Type':'application/json'}},
-    body:JSON.stringify({{name:'{ename}',content:document.getElementById('editor').value}})
+    body:JSON.stringify({{name:btn.dataset.name,content:document.getElementById('editor').value}})
   }}).then(r=>r.json()).then(d=>{{
     btn.disabled=false;
     status.textContent=d.ok?'Salvato!':'Errore: '+d.error;
@@ -2073,16 +2075,20 @@ def _save_loot_file(data: bytes, filename: str, client_ip: str) -> str:
     LOOT_ROOT.mkdir(parents=True, exist_ok=True)
     ts = _time.strftime("%Y-%m-%d_%H-%M-%S")
     safe_name = Path(filename).name.replace("..", "").replace("/", "").replace("\\", "")
-    if not safe_name:
-        safe_name = "upload"
+    # Byte di controllo fuori dai nomi; 180 byte lasciano posto a IP e data.
+    safe_name = re.sub(r"[\x00-\x1f\x7f]", "_", safe_name)
+    safe_name = safe_name.encode("utf-8", "replace")[-180:].decode("utf-8", "ignore") or "upload"
     dest_name = f"{client_ip}_{ts}_{safe_name}"
     dest = LOOT_ROOT / dest_name
     counter = 1
-    while dest.exists():
-        dest = LOOT_ROOT / f"{client_ip}_{ts}_{counter}_{safe_name}"
-        counter += 1
-    dest.write_bytes(data)
-    return dest.name
+    while True:
+        try:
+            with open(dest, "xb") as handle:  # esclusivo: due upload nello stesso secondo
+                handle.write(data)
+            return dest.name
+        except FileExistsError:
+            dest = LOOT_ROOT / f"{client_ip}_{ts}_{counter}_{safe_name}"
+            counter += 1
 
 
 def _page_loot() -> str:
@@ -2100,13 +2106,14 @@ def _page_loot() -> str:
         preview_html = ""
         if it["is_text"] and it["preview"]:
             preview_html = f'<div style="color:var(--text2);font-size:11px;margin-top:4px;white-space:pre-wrap;max-height:60px;overflow:hidden">{html.escape(it["preview"])}</div>'
+        uname = quote(it["name"], safe="")
         rows += f"""<div class="file-card">
 <div style="min-width:0;flex:1"><div class="fname">{ename}</div>{preview_html}</div>
 <div class="fsize" style="margin:0 12px">{it['size']}</div>
 <div class="actions">
-<a class="btn" href="/loot/view/{ename}">Apri</a>
-<a class="btn" href="/loot/raw/{ename}">Scarica</a>
-<button class="btn btn-danger" onclick="deleteLoot('{ename}')">Elimina</button>
+<a class="btn" href="/loot/view/{uname}">Apri</a>
+<a class="btn" href="/loot/raw/{uname}">Scarica</a>
+<button class="btn btn-danger" data-name="{ename}" onclick="deleteLoot(this.dataset.name)">Elimina</button>
 </div>
 </div>\n"""
 
@@ -2172,7 +2179,7 @@ def _page_loot_view(name: str) -> str:
             label = f"{size} B"
         viewer = f"""<div style="text-align:center;padding:40px 0;color:var(--text2)">
 <p>File binario — {label}</p>
-<a href="/loot/raw/{ename}" class="btn btn-primary" style="margin-top:12px">Scarica</a>
+<a href="/loot/raw/{quote(name, safe='')}" class="btn btn-primary" style="margin-top:12px">Scarica</a>
 </div>"""
     else:
         viewer = f'<pre style="background:var(--code-bg);border:1px solid var(--border);border-radius:6px;padding:14px;overflow-x:auto;font-size:12.5px;line-height:1.6;color:var(--text);white-space:pre-wrap;word-break:break-all">{html.escape(content)}</pre>'
@@ -5391,7 +5398,8 @@ def _page_logs() -> str:
           tbody.appendChild(tr);
         });
         offset=data.total;
-        countEl.textContent=data.total+' entr'+(data.total===1?'y':'ies');
+        var shown=tbody.children.length;
+        countEl.textContent=shown+' entr'+(shown===1?'y':'ies');
         if(autoChk.checked){
           var wrap=document.querySelector('.log-table-wrap');
           wrap.scrollTop=wrap.scrollHeight;
@@ -5456,6 +5464,54 @@ def get_web_url() -> str | None:
     return f"http://{_lhost}:{port}"
 
 
+def _parse_multipart_file(body: bytes, content_type: str) -> tuple[str, bytes] | None:
+    """Nome e contenuto del campo "file" di un form multipart, o None.
+
+    Sostituisce il modulo cgi, rimosso da Python 3.13.
+    """
+    match = re.search(r'boundary=(?:"([^"]+)"|([^;\s]+))', content_type, re.I)
+    if not match:
+        return None
+    delimiter = b"\r\n--" + (match.group(1) or match.group(2)).encode("latin-1", "replace")
+    # Il primo delimitatore non è preceduto da CRLF: lo si aggiunge.
+    for part in (b"\r\n" + body).split(delimiter)[1:]:
+        if part.startswith(b"--"):
+            break
+        head, separator, data = part.partition(b"\r\n\r\n")
+        if not separator:
+            continue
+        head_text = head.decode("utf-8", errors="replace")
+        name = re.search(r'[;\s]name="([^"]*)"', head_text, re.I)
+        filename = re.search(r'filename="((?:\\.|[^"\\])*)"', head_text, re.I)
+        if name and name.group(1) == "file" and filename and filename.group(1):
+            clean = re.sub(r'\\(["\\])', r"\1", filename.group(1))
+            return clean.replace("%22", '"'), data
+    return None
+
+
+def _content_disposition(kind: str, name: str) -> str:
+    """Header valido anche per nomi con virgolette, a capo o non latin-1."""
+    ascii_name = re.sub(r'[^\x20-\x7e]|["\\]', "_", name)
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+def _int_param(qs: dict, key: str) -> int:
+    value = qs.get(key, ["0"])[0]
+    return int(value) if re.fullmatch(r"[0-9]{1,15}", value) else 0
+
+
+def _entries_since(entries: list[dict], since: int) -> tuple[list[dict], int]:
+    """Voci con numero > since e ultimo numero assegnato.
+
+    Il numero non riparte quando le voci vecchie vengono scartate; se il client
+    ne ha uno più alto, il server è stato riavviato e si riparte da capo.
+    """
+    last = entries[-1]["n"] if entries else since
+    if since > last:
+        since = 0
+    return [e for e in entries if e["n"] > since], last
+
+
 class SlRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
@@ -5465,8 +5521,8 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
             return
         client = self.client_address[0]
         ts = _time.strftime("%H:%M:%S")
-        entry = {"ts": ts, "client": client, "msg": msg}
         with _log_lock:
+            entry = {"n": next(_entry_numbers), "ts": ts, "client": client, "msg": msg}
             _log_entries.append(entry)
             if len(_log_entries) > _LOG_MAX:
                 del _log_entries[: len(_log_entries) - _LOG_MAX]
@@ -5528,19 +5584,15 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         elif path == "/logs":
             self._send_html(_page_logs())
         elif path == "/api/logs":
-            since = int(qs.get("since", ["0"])[0])
             with _log_lock:
-                entries = _log_entries[since:]
-                total = len(_log_entries)
+                entries, total = _entries_since(_log_entries, _int_param(qs, "since"))
             self._send_json({"entries": entries, "total": total})
         elif path == "/catch":
             self._send_html(_page_catch())
         elif path == "/api/catch/logs":
             stype = qs.get("type", [None])[0]
-            since = int(qs.get("since", ["0"])[0])
-            logs = catch_logs(stype)
-            entries = logs[since:]
-            self._send_json({"entries": entries, "total": len(logs)})
+            entries, total = _entries_since(catch_logs(stype), _int_param(qs, "since"))
+            self._send_json({"entries": entries, "total": total})
         elif path == "/api/catch/status":
             info = {}
             for st in _CATCH_TYPES:
@@ -5572,7 +5624,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         elif path == "/static":
             self._send_html(_page_static_list())
         elif path.startswith("/static/edit/"):
-            name = path[13:]
+            name = unquote(path[13:])
             if ".." in name or "/" in name:
                 self.send_error(403)
             else:
@@ -5584,7 +5636,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
             else:
                 self._serve_asset(name)
         elif path.startswith("/static/"):
-            name = path[8:]
+            name = unquote(path[8:])
             if ".." in name or "/" in name:
                 self.send_error(403)
             else:
@@ -5659,16 +5711,15 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         elif path.startswith("/report/pdf/"):
             self._serve_report_pdf(path[12:])
         elif path.startswith("/loot/view/"):
-            name = path[11:]
+            name = unquote(path[11:])
             if ".." in name or "/" in name:
                 self.send_error(403)
             else:
                 self._send_html(_page_loot_view(name))
         elif path.startswith("/loot/raw/"):
-            name = path[10:]
-            self._serve_loot_raw(name)
+            self._serve_loot_raw(unquote(path[10:]))
         else:
-            self._serve_static(path)
+            self._serve_static(unquote(path))
 
     def _serve_md_page(self, section: str, label: str, root: Path, name: str) -> None:
         if ".." in name.split("/"):
@@ -5741,7 +5792,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+        self.send_header("Content-Disposition", _content_disposition("attachment", fname))
         self.end_headers()
         self.wfile.write(data)
 
@@ -5766,12 +5817,12 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _serve_static(self, path: str) -> None:
         name = path.lstrip("/")
-        if ".." in name or name.startswith("/"):
+        if ".." in name or "\0" in name:
             self.send_error(403)
             return
         target = STATIC_ROOT / name
         if not target.is_file():
-            self.send_error(404, f"File non trovato: {name}")
+            self.send_error(404, "File non trovato")
             return
         try:
             data = target.read_bytes()
@@ -5781,7 +5832,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+        self.send_header("Content-Disposition", _content_disposition("attachment", target.name))
         self.end_headers()
         self.wfile.write(data)
 
@@ -5900,25 +5951,19 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         if "multipart/form-data" not in content_type:
             self._send_json({"ok": False, "error": "Richiesto multipart/form-data"}, 400)
             return
-        import cgi
-        form = cgi.FieldStorage(
-            fp=self.rfile,
-            headers=self.headers,
-            environ={"REQUEST_METHOD": "POST",
-                     "CONTENT_TYPE": content_type},
-        )
-        file_item = form["file"] if "file" in form else None
-        if file_item is None or not file_item.filename:
+        received = _parse_multipart_file(self._read_body(), content_type)
+        if received is None:
             self._send_json({"ok": False, "error": "Nessun file ricevuto"}, 400)
             return
-        name = Path(file_item.filename).name
+        filename, data = received
+        name = Path(filename).name
         target = self._safe_static_name(name)
         if target is None:
             self._send_json({"ok": False, "error": "Nome file non valido"}, 400)
             return
         STATIC_ROOT.mkdir(parents=True, exist_ok=True)
         try:
-            target.write_bytes(file_item.file.read())
+            target.write_bytes(data)
         except OSError as e:
             self._send_json({"ok": False, "error": str(e)}, 500)
             return
@@ -5930,25 +5975,18 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
 
         filename_from_path = ""
         if path.startswith("/upload/"):
-            filename_from_path = path[8:]
+            filename_from_path = unquote(path[8:])
             if ".." in filename_from_path or "/" in filename_from_path:
                 self._send_json({"ok": False, "error": "Nome file non valido"}, 400)
                 return
 
         if "multipart/form-data" in content_type:
-            import cgi
-            form = cgi.FieldStorage(
-                fp=self.rfile,
-                headers=self.headers,
-                environ={"REQUEST_METHOD": "POST",
-                         "CONTENT_TYPE": content_type},
-            )
-            file_item = form["file"] if "file" in form else None
-            if file_item is None or not file_item.filename:
+            received = _parse_multipart_file(self._read_body(), content_type)
+            if received is None:
                 self._send_json({"ok": False, "error": "Nessun file ricevuto"}, 400)
                 return
-            data = file_item.file.read()
-            filename = filename_from_path or Path(file_item.filename).name
+            filename, data = received
+            filename = filename_from_path or Path(filename).name
         else:
             data = self._read_body()
             if not data:
@@ -6470,7 +6508,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/markdown; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+        self.send_header("Content-Disposition", _content_disposition("attachment", fname))
         self.end_headers()
         self.wfile.write(data)
 
@@ -6519,7 +6557,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
     def _serve_reports_file(self, path: str) -> None:
         """Serve i file sotto reports/ (evidenze, loghi) per l'anteprima HTML."""
         name = path.lstrip("/")
-        if ".." in name or name.startswith("/"):
+        if ".." in name or "\0" in name:
             self.send_error(403)
             return
         from lib.report import REPORTS_DIR
@@ -6554,7 +6592,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/pdf")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Content-Disposition", f'inline; filename="{fname}"')
+        self.send_header("Content-Disposition", _content_disposition("inline", fname))
         self.end_headers()
         self.wfile.write(data)
 
@@ -6651,10 +6689,8 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
 
         srv_port = _server.server_address[1] if _server else _srv_port
 
-        if args_line:
-            wrapper = f'#!/bin/sh\n_SLRECON_SELF=$(mktemp /tmp/slrecon.XXXXXX 2>/dev/null || mktemp /dev/shm/slrecon.XXXXXX)\ntrap "rm -f \\"$_SLRECON_SELF\\"" EXIT\ncat > "$_SLRECON_SELF" <<\'__SLRECON_EOF__\'\n{script}\n__SLRECON_EOF__\nchmod +x "$_SLRECON_SELF"\nexport LHOST="{_lhost}"\nexport SLPORT="{srv_port}"\n"$_SLRECON_SELF" {args_line} "$@"\n'
-        else:
-            wrapper = f'#!/bin/sh\nexport LHOST="{_lhost}"\nexport SLPORT="{srv_port}"\n' + script
+        # Sempre da file: lo script rilancia se stesso per le wordlist.
+        wrapper = f'#!/bin/sh\n_SLRECON_SELF=$(mktemp /tmp/slrecon.XXXXXX 2>/dev/null || mktemp /dev/shm/slrecon.XXXXXX)\ntrap "rm -f \\"$_SLRECON_SELF\\"" EXIT\ncat > "$_SLRECON_SELF" <<\'__SLRECON_EOF__\'\n{script}\n__SLRECON_EOF__\nchmod +x "$_SLRECON_SELF"\nexport LHOST="{_lhost}"\nexport SLPORT="{srv_port}"\nsh "$_SLRECON_SELF" {args_line} "$@"\n'
 
         self._send_text(wrapper)
 
@@ -6674,7 +6710,6 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _serve_recon(self, rest: str, query: str) -> None:
         """/recon/<id> e /recon/<id>/raw/<file>."""
-        from urllib.parse import unquote
         from lib.recon import scan_path
         ref, _, tail = rest.partition("/")
         scan_dir = scan_path(unquote(ref))
@@ -6710,7 +6745,6 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _api_recon(self, ref: str, qs: dict) -> None:
-        from urllib.parse import unquote
         from lib.recon import read_events, read_meta, scan_path
         scan_dir = scan_path(unquote(ref))
         # meta prima degli eventi: se dice "done", gli eventi sono completi.
@@ -6728,12 +6762,12 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self._send_json({"meta": meta, "events": events, "last_seq": last_seq})
 
     def _serve_loot_raw(self, name: str) -> None:
-        if ".." in name or "/" in name or "\\" in name:
+        if ".." in name or "/" in name or "\\" in name or "\0" in name:
             self.send_error(403)
             return
         target = LOOT_ROOT / name
         if not target.is_file():
-            self.send_error(404, f"File non trovato: {name}")
+            self.send_error(404, "File non trovato")
             return
         try:
             data = target.read_bytes()
@@ -6743,7 +6777,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+        self.send_header("Content-Disposition", _content_disposition("attachment", target.name))
         self.end_headers()
         self.wfile.write(data)
 
@@ -7507,8 +7541,9 @@ _CATCH_DEFAULT_PORTS = {"tcp": 4444, "dns": 53, "ftp": 2121, "smb": 445}
 def _catch_log(server_type: str, client: str, msg: str) -> None:
     import time as _time
     ts = _time.strftime("%H:%M:%S")
-    entry = {"ts": ts, "client": client, "msg": msg, "type": server_type}
     with _catch_lock:
+        entry = {"n": next(_entry_numbers), "ts": ts, "client": client,
+                 "msg": msg, "type": server_type}
         info = _catch_servers.get(server_type)
         if info is not None:
             logs = info["logs"]
@@ -8032,7 +8067,7 @@ def catch_logs(server_type: str | None = None) -> list[dict]:
         all_logs = []
         for info in _catch_servers.values():
             all_logs.extend(info["logs"])
-        all_logs.sort(key=lambda e: e["ts"])
+        all_logs.sort(key=lambda e: e["n"])
         return all_logs
 
 

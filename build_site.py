@@ -565,7 +565,7 @@ def _page_report_static() -> str:
 var TEMPLATE_MD = `{safe_md}`;
 var _rpEl = document.getElementById('r-preview');
 var md = TEMPLATE_MD
-  .replace(/<!--\s*@@(?:\/?)(?:AUTO|SEZ):[^@]+@@\s*-->/g, '');
+  .replace(/<!--\\s*@@(?:\\/?)(?:AUTO|SEZ):[^@]+@@\\s*-->/g, '');
 _rpEl.innerHTML = marked.parse(md);
 </script>"""
     return _base_html_static("Report", body, active="report")
