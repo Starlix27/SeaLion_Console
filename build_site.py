@@ -202,7 +202,7 @@ def _page_home_static() -> str:
   </div>
   <div class="info-box home-meta">
     <div class="label">GitHub:</div>
-    <a href="https://github.com/Starlix27/SeaLion">github.com/Starlix27/SeaLion</a>
+    <a href="https://github.com/Starlix27/SeaLion_Console">github.com/Starlix27/SeaLion_Console</a>
   </div>
   <div class="info-box home-meta">
     <div class="label">Creatrice:</div>
@@ -706,6 +706,16 @@ def _write(path: Path, content: str) -> None:
 # ---------------------------------------------------------------------------
 # Main build
 # ---------------------------------------------------------------------------
+# Dati di sessione: mai pubblicati nel sito statico.
+RUNTIME_DIRS = ("loot", "recon", "reports")
+
+
+def _assert_no_runtime_data(out: Path) -> None:
+    leaked = [d for d in RUNTIME_DIRS if (out / d).exists()]
+    if leaked:
+        raise SystemExit(f"Dati runtime nella build statica: {', '.join(leaked)}")
+
+
 def build():
     out = PROJECT_ROOT / "site"
     if out.exists():
@@ -807,6 +817,8 @@ def build():
     index = _build_search_index()
     _write(out / "search-index.json", json.dumps(index, ensure_ascii=False))
     print(f"  ✓ search/ (index: {len(index)} docs)")
+
+    _assert_no_runtime_data(out)
 
     total = 2 + (1 + len(notes)) + (1 + len(vulns)) + (1 + len(tools)) + 2 + 1 + 1 + 2
     print(f"\nDone! {total} HTML files + search-index.json")

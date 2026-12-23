@@ -60,6 +60,7 @@ GIF_FILE = PROJECT_ROOT / "assets" / "spinning.gif"
 TOOL_ROOT = PROJECT_ROOT / "tool"
 VULN_ROOT = PROJECT_ROOT / "vuln"
 NOTES_ROOT = PROJECT_ROOT / "notes"
+RECON_ROOT = PROJECT_ROOT / "recon"  # scansioni numerate (dati runtime)
 
 INSTALL_ROOT = Path.home() / ".sealionconsole" / "tools"
 USER_BIN = Path.home() / ".local" / "bin"

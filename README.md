@@ -54,8 +54,8 @@ curl https://file.ax/slconsole | bash
 ## Installazione
 
 ```bash
-git clone https://github.com/Starlix27/SeaLion.git
-cd SeaLion
+git clone https://github.com/Starlix27/SeaLion_Console.git
+cd SeaLion_Console
 bash setup.sh
 ```
 
@@ -336,9 +336,42 @@ slconsole> recon 10.10.11.42 --medium        # Profilo bilanciato
 slconsole> recon 10.10.11.42 --fast          # Top port e controlli web essenziali
 slconsole> recon 10.10.11.42 --wordlists     # Directory, VHost, WordPress e parametri
 slconsole> recon 10.10.11.42 --phase web     # Solo una fase
-slconsole> recon 10.10.11.42 -o              # Salva in loot/recon/
+slconsole> recon status                      # Elenca le scansioni salvate
+slconsole> recon report 12                   # Rilegge un report (12, #12, 0012 o target)
 slconsole> recon medium -i                    # Mostra il piano senza eseguirlo
 ```
+
+### Archivio delle scansioni
+
+Ogni scansione riceve un numero progressivo e viene salvata in `recon/<id>/`:
+
+```
+recon/
+├── counter.txt          # ultimo numero assegnato
+└── 0001/
+    ├── meta.json        # stato della scansione e di ogni step
+    ├── events.ndjson    # un evento JSON per riga (porte, script, share, warning…)
+    ├── mirror/          # copia del sito (httrack)
+    └── raw/             # XML di nmap, output dei tool, report.txt
+```
+
+Con `serve on` le scansioni sono consultabili in tempo reale da SLWeb:
+
+| Pagina | Contenuto |
+|--------|-----------|
+| `/recon` | Elenco e ricerca per numero (`1`, `#12`, `0012`) o target |
+| `/recon/<id>` | Pagina live, filtrabile: `?type=smb&port=445&state=share&q=password` |
+| `/api/recon/<id>?after=<seq>` | Stessi eventi in JSON, con gli stessi filtri |
+| `/recon/<id>/raw/<file>` | File grezzo come testo |
+
+La fase SMB prova una null session e poi `guest`; con delle credenziali usa quelle:
+
+```bash
+export SLRECON_SMB_USER=mario SLRECON_SMB_PASS='...' SLRECON_SMB_DOMAIN=CORP
+```
+
+Gli scan SYN, UDP, ACK e il rilevamento OS richiedono root: senza, `recon` usa `-sT` e salta gli altri.
+Le cartelle `recon/` e `loot/` contengono dati dei target: sono escluse da git e dalla build statica.
 
 `reconfind` parte invece da una porta, un servizio, una tecnologia o un'attività e propone tool, cheatsheet e comandi pronti:
 
@@ -594,7 +627,7 @@ Metti qualsiasi file nella cartella `static/` — apparira automaticamente in `s
 ## Struttura del progetto
 
 ```
-SeaLion/
+SeaLion_Console/
 ├── sealion.py              # Console principale e routing dei comandi
 ├── http_server.py          # Quick-Delivery, listener e SLWeb dinamico
 ├── build_site.py           # Generatore della versione statica di SLWeb
@@ -603,7 +636,8 @@ SeaLion/
 ├── README.md
 │
 ├── lib/                     # Moduli per PET, recon, catch, BURP e wizard
-│   ├── recon.py
+│   ├── recon.py            #   comando recon e archivio delle scansioni
+│   ├── recon_probes.py     #   sonde mail e SMB
 │   ├── reconfind.py
 │   ├── serve.py
 │   ├── catch.py
@@ -631,6 +665,9 @@ SeaLion/
 │   └── slrecon.sh
 │
 ├── loot/                   # File ricevuti dalla vulnbox via /upload
+│   └── ...
+│
+├── recon/                  # Scansioni numerate (creata al primo recon)
 │   └── ...
 │
 └── assets/                 # ASCII art, frame animati, tips e GIF

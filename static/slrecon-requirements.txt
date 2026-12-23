@@ -14,5 +14,6 @@ ffuf                 # vhost fuzzing
 nikto                # web server scanner
 enum4linux-ng        # enumerazione SMB/NetBIOS completa
 smbclient            # listing share SMB veloce
+smbmap               # permessi, albero e file leggibili delle share
 dnsutils             # dig: DNS enum / zone transfer
 curl                 # fetch dei payload e di questo file

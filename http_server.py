@@ -1036,6 +1036,8 @@ def _base_html(title: str, body: str, active: str = "") -> str:
     nav_html += f'<a href="/pet"{pet_cls}>Pet</a>'
     burp_cls = ' class="active"' if active == "burp" else ""
     nav_html += f'<a href="/burp"{burp_cls}>BURP</a>'
+    recon_cls = ' class="active"' if active == "recon" else ""
+    nav_html += f'<a href="/recon"{recon_cls}>Recon</a>'
     report_cls = ' class="active"' if active == "report" else ""
     nav_html += f'<a href="/report"{report_cls}>Report</a>'
     st_cls = ' class="active"' if active == "subnettools" else ""
@@ -1193,6 +1195,7 @@ def _page_home() -> str:
     n_tools = len(_discover_tools())
     n_static = len([f for f in STATIC_ROOT.iterdir() if f.is_file() and not f.name.startswith(".")]) if STATIC_ROOT.is_dir() else 0
     n_loot = len(_discover_loot())
+    n_recon = _count_recon_scans()
 
     body = f"""
 <div class="home-layout">
@@ -1203,7 +1206,7 @@ def _page_home() -> str:
   </div>
   <div class="info-box home-meta">
     <div class="label">GitHub:</div>
-    <a href="https://github.com/Starlix27/SeaLion">github.com/Starlix27/SeaLion</a>
+    <a href="https://github.com/Starlix27/SeaLion_Console">github.com/Starlix27/SeaLion_Console</a>
   </div>
   <div class="info-box home-meta">
     <div class="label">Creatrice:</div>
@@ -1223,6 +1226,7 @@ def _page_home() -> str:
       <li><a href="/static/">Payload</a><span class="cnt">{n_static} file</span></li>
       <li><a href="/delivery">Delivery</a><span class="cnt">payload &amp; curl</span></li>
       <li><a href="/loot/">Loot</a><span class="cnt">{n_loot} file</span></li>
+      <li><a href="/recon">Recon</a><span class="cnt">{n_recon} scan</span></li>
       <li><a href="/catch">Catch</a><span class="cnt">OOB listeners</span></li>
       <li><a href="/logs">Logs</a><span class="cnt">server logs</span></li>
     </ul>
@@ -1270,6 +1274,7 @@ def _page_home() -> str:
     {{name:'static',label:'Payload',cnt:'{n_static} file',href:'/static/'}},
     {{name:'payload',label:'Payload',cnt:'{n_static} file',href:'/static/'}},
     {{name:'loot',label:'Loot',cnt:'{n_loot} file',href:'/loot/'}},
+    {{name:'recon',label:'Recon',cnt:'{n_recon} scan',href:'/recon'}},
     {{name:'delivery',label:'Delivery',cnt:'payload & curl',href:'/delivery'}},
     {{name:'catch',label:'Catch',cnt:'OOB listeners',href:'/catch'}},
     {{name:'logs',label:'Logs',cnt:'server logs',href:'/logs'}},
@@ -2179,6 +2184,361 @@ def _page_loot_view(name: str) -> str:
 </div>"""
     return _base_html(f"Loot — {name}", body, active="loot")
 
+
+# ---------------------------------------------------------------------------
+# Recon — archivio delle scansioni (recon/<id>/) e pagina live
+# ---------------------------------------------------------------------------
+# lib.recon importa questo modulo: l'import resta dentro le funzioni.
+
+def _count_recon_scans() -> int:
+    from lib.recon import RECON_ROOT
+    return len(list(RECON_ROOT.glob("[0-9]*/meta.json"))) if RECON_ROOT.is_dir() else 0
+
+
+def _format_duration(start: str | None, end: str | None) -> str:
+    from datetime import datetime
+    try:
+        begin = datetime.fromisoformat(start or "")
+        stop = datetime.fromisoformat(end) if end else datetime.now().astimezone()
+    except ValueError:
+        return "—"
+    total = max(int((stop - begin).total_seconds()), 0)
+    hours, rest = divmod(total, 3600)
+    return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+
+_CSS_RECON = """<style>
+.rc-wrap [hidden]{display:none!important}
+.rc-wrap{max-width:1280px;margin:0 auto;padding:24px 24px 80px}
+.rc-search{display:flex;gap:8px;margin-bottom:16px}
+.rc-search input,.rc-filters input,.rc-filters select{background:var(--bg);border:1px solid var(--border);
+border-radius:4px;padding:7px 12px;color:var(--text);font-family:inherit;font-size:13px;outline:none}
+.rc-search input{flex:1;max-width:460px}
+.rc-search input:focus,.rc-filters input:focus,.rc-filters select:focus{border-color:var(--accent)}
+.rc-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:6px}
+.rc-scroll .log-table td{word-break:normal}
+.rc-st{display:inline-block;padding:1px 8px;border-radius:3px;font-size:11px;font-weight:600;
+border:1px solid var(--border);color:var(--text2);white-space:nowrap}
+.rc-st.running{color:var(--yellow);border-color:var(--yellow)}
+.rc-st.done,.rc-st.open,.rc-st.up{color:var(--green);border-color:var(--green)}
+.rc-st.error,.rc-st.empty-root{color:var(--red);border-color:var(--red)}
+.rc-head{position:sticky;top:var(--rc-top,48px);z-index:5;background:var(--bg);
+border-bottom:1px solid var(--border);padding:12px 0;margin-bottom:12px}
+.rc-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.rc-title b{font-size:20px;color:var(--accent)}
+.rc-title .dim{color:var(--text2);font-size:12px}
+.rc-badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
+.rc-badge{font-family:inherit;font-size:11px;padding:3px 8px;border-radius:4px;cursor:pointer;
+background:var(--surface);border:1px solid var(--border);color:var(--text2)}
+.rc-badge:hover,.rc-badge:focus-visible{border-color:var(--accent);outline:none}
+.rc-badge.running{color:var(--yellow)}.rc-badge.done{color:var(--green)}
+.rc-badge.error{color:var(--red)}.rc-badge.skipped{opacity:.5}
+.rc-badge.sel{background:var(--accent);border-color:var(--accent);color:var(--bg);opacity:1;font-weight:700}
+.rc-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rc-filters input{flex:1;min-width:180px}
+.rc-ports{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.rc-ev{display:grid;grid-template-columns:70px 120px 110px 1fr;gap:10px;padding:7px 10px;
+border-bottom:1px solid var(--border);font-size:13px;align-items:start}
+.rc-ev:hover{background:var(--hover)}
+.rc-ev .dim{color:var(--text2);font-size:12px}
+.rc-ev .ttl{overflow-wrap:anywhere}
+.rc-ev.warning .ttl{color:var(--yellow)}.rc-ev.hot .ttl{color:var(--red);font-weight:600}
+.rc-ev summary{cursor:pointer;color:var(--text2);font-size:12px;margin-top:3px}
+.rc-kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:12px;margin-top:4px}
+.rc-kv span:nth-child(odd){color:var(--text2)}
+.rc-kv span:nth-child(even){overflow-wrap:anywhere}
+.rc-ev pre{background:var(--code-bg);border:1px solid var(--border);border-radius:4px;padding:8px 10px;
+margin-top:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow-y:auto}
+.rc-empty{padding:28px;text-align:center;color:var(--text2);font-size:13px}
+@media(max-width:768px){.rc-wrap{padding:12px 12px 60px}.rc-head{position:static}
+.rc-ev{grid-template-columns:auto auto 1fr}.rc-ev .ttl{grid-column:1/-1}}
+</style>"""
+
+
+def _page_recon_list(query: str) -> str:
+    from lib.recon import list_scans
+    scans = list_scans(query)
+    rows = ""
+    for scan in scans:
+        steps = (scan.get("steps") or {}).values()
+        closed = sum(s.get("status") in ("done", "skipped", "error") for s in steps)
+        status = html.escape(str(scan.get("status")))
+        ports = scan["open_ports"]
+        shown = ", ".join(str(p) if proto == "tcp" else f"{p}/{proto}" for p, proto in ports[:12])
+        shown += f" (+{len(ports) - 12})" if len(ports) > 12 else ""
+        name = f' <span class="log-ts">{html.escape(str(scan["name"]))}</span>' if scan.get("name") else ""
+        scan_id = html.escape(str(scan["id"]))
+        rows += (
+            f'<tr><td><a href="/recon/{scan_id}">#{scan_id}</a></td>'
+            f'<td><a href="/recon/{scan_id}">{html.escape(str(scan.get("target")))}</a>{name}</td>'
+            f'<td>{html.escape(str(scan.get("mode")))}</td>'
+            f'<td><span class="rc-st {status}">{status}</span></td>'
+            f'<td>{closed}/{len(steps)}</td>'
+            f'<td>{len(ports)}<span class="log-ts"> {html.escape(shown)}</span></td>'
+            f'<td>{scan["warnings"]}</td>'
+            f'<td>{_format_duration(scan.get("started_at"), scan.get("finished_at"))}</td></tr>')
+    if rows:
+        table = f"""<div class="rc-scroll"><table class="log-table"><thead><tr>
+<th>#ID</th><th>Target</th><th>Mode</th><th>Stato</th><th>Step</th><th>Porte aperte</th><th>Warning</th><th>Durata</th>
+</tr></thead><tbody>{rows}</tbody></table></div>"""
+    elif query:
+        table = f'<p class="rc-empty">Nessuna scansione per “{html.escape(query)}”.</p>'
+    else:
+        table = '<p class="rc-empty">Nessuna scansione. Avviane una da slconsole con <code>recon &lt;target&gt;</code>.</p>'
+    running = any(s.get("status") == "running" for s in scans)
+    refresh = """<script>
+setInterval(function(){
+  var i=document.getElementById('rc-q');
+  if(document.activeElement!==i&&i.value===i.defaultValue)location.reload();
+},5000);
+</script>""" if running else ""
+    body = f"""{_CSS_RECON}<div class="rc-wrap">
+<div class="breadcrumb"><a href="/">Home</a> <span>/</span> Recon</div>
+<div class="page-title">Recon</div>
+<form class="rc-search" action="/recon" method="get">
+<input type="text" id="rc-q" name="q" value="{html.escape(query)}" placeholder="Numero scansione (1, #12, 0012) o target" aria-label="Cerca scansione" autocomplete="off" spellcheck="false">
+<button class="btn btn-primary" type="submit">Cerca</button>
+</form>
+{table}
+</div>{refresh}"""
+    return _base_html("Recon", body, active="recon")
+
+
+# Ogni valore che arriva dal target passa da textContent: niente innerHTML.
+_JS_RECON = r"""
+(function(){
+'use strict';
+var ID=document.getElementById('rc-root').dataset.id, API='/api/recon/'+ID;
+var POLL=1500, PAGE=500;
+var STATES=['open','filtered','open|filtered','diff','smb-signing','share-entry','file-preview','error'];
+var $=function(id){return document.getElementById(id);};
+var events=[], meta=null, last=0, skew=0, limit=PAGE;
+var ports=new Map(), states=new Set(STATES), counts={};
+var KEYS=['type','port','state','q'], filter={};
+
+function el(tag,cls,text){
+  var n=document.createElement(tag);
+  if(cls)n.className=cls;
+  if(text!==undefined&&text!==null)n.textContent=String(text);
+  return n;
+}
+function readUrl(){
+  var p=new URLSearchParams(location.search);
+  KEYS.forEach(function(k){filter[k]=p.get(k)||'';});
+  if(filter.type==='warnings')filter.type='warning';
+}
+function setFilter(key,value){
+  filter[key]=value;
+  var p=new URLSearchParams();
+  KEYS.forEach(function(k){if(filter[k])p.set(k,filter[k]);});
+  var qs=p.toString();
+  history.replaceState(null,'',location.pathname+(qs?'?'+qs:''));
+  limit=PAGE; renderHead(); renderEvents();
+}
+function text(e){
+  if(!e._text){
+    var parts=[e.title,e.state,e.port], d=e.details||{};
+    Object.keys(d).forEach(function(k){parts.push(d[k]);});
+    e._text=parts.filter(function(v){return v!==null&&v!==undefined;}).join('\n').toLowerCase();
+  }
+  return e._text;
+}
+function matches(e){
+  if(filter.type&&filter.type.split(',').indexOf(e.scan_type)<0)return false;
+  if(filter.port&&filter.port.split(',').indexOf(String(e.port))<0)return false;
+  if(filter.state==='diff'){if(!e.details||!e.details.diff_only_in)return false;}
+  else if(filter.state&&e.state!==filter.state)return false;
+  return !filter.q||text(e).indexOf(filter.q.toLowerCase())>=0;
+}
+function rawLink(path){
+  var name=String(path).split('/').pop(), a=el('a',null,name);
+  a.href='/recon/'+ID+'/raw/'+encodeURIComponent(name);
+  a.target='_blank'; a.rel='noopener';
+  return a;
+}
+function details(e){
+  var d=e.details||{}, blocks=[], grid=el('div','rc-kv');
+  Object.keys(d).forEach(function(k){
+    var v=d[k];
+    if(v===''||v===null||v===undefined||v===false)return;
+    if(k==='output'||k==='preview'||k==='stderr'){blocks.push(el('pre',null,v));return;}
+    if(k==='truncated'){v='sì (contenuto completo nel file grezzo o sul target)';}
+    grid.appendChild(el('span',null,k));
+    var cell=el('span');
+    if(k==='raw_file')cell.appendChild(rawLink(v)); else cell.textContent=String(v);
+    grid.appendChild(cell);
+  });
+  if(!grid.childNodes.length&&!blocks.length)return null;
+  var box=el('details');
+  box.open=e.state==='empty-root'||e.state==='file-preview'||e.scan_type==='warning';
+  box.appendChild(el('summary',null,'dettagli'));
+  if(grid.childNodes.length)box.appendChild(grid);
+  blocks.forEach(function(b){box.appendChild(b);});
+  return box;
+}
+function row(e){
+  var hot=e.state==='empty-root'||(e.details&&e.details.severity==='high');
+  var r=el('div','rc-ev'+(e.scan_type==='warning'?' warning':'')+(hot?' hot':''));
+  r.appendChild(el('span','dim',(e.ts||'').slice(11,19)));
+  r.appendChild(el('span','dim',e.scan_type));
+  var st=el('span'), chip=el('span','rc-st',e.state);
+  if(/^[a-z-]+$/.test(e.state))chip.classList.add(e.state);
+  st.appendChild(chip); r.appendChild(st);
+  var t=el('div','ttl',e.title);
+  if(e.details&&e.details.diff_only_in){
+    t.appendChild(document.createTextNode(' '));
+    t.appendChild(el('span','rc-st running','solo in '+e.details.diff_only_in));
+  }
+  var box=details(e); if(box)t.appendChild(box);
+  r.appendChild(t);
+  return r;
+}
+var shown=0, total=0;
+function renderEvents(){
+  shown=total=0; $('rc-events').replaceChildren(); addRows(events);
+}
+function addRows(list){
+  var frag=document.createDocumentFragment();
+  list.forEach(function(e){
+    if(!matches(e))return;
+    total++;
+    if(shown<limit){frag.appendChild(row(e));shown++;}
+  });
+  $('rc-events').appendChild(frag);
+  $('rc-count').textContent=total+' di '+events.length+' eventi';
+  $('rc-empty').hidden=total>0;
+  $('rc-empty').textContent=events.length?'Nessun evento con questi filtri.':'In attesa dei primi risultati…';
+  $('rc-more').hidden=total<=shown;
+  $('rc-more').textContent='Mostra altri '+Math.min(PAGE,total-shown);
+}
+function button(cls,label,selected,onclick,title){
+  var b=el('button',cls+(selected?' sel':''),label);
+  b.type='button'; b.setAttribute('aria-pressed',selected?'true':'false');
+  if(title)b.title=title;
+  b.addEventListener('click',onclick);
+  return b;
+}
+function toggle(key,value){return function(){setFilter(key,filter[key]===value?'':value);};}
+// Ridisegna un gruppo di pulsanti solo se è cambiato, senza perdere il focus.
+function redraw(box,key,build){
+  if(box._key===key)return;
+  var idx=Array.prototype.indexOf.call(box.children,document.activeElement);
+  box._key=key; box.replaceChildren.apply(box,build());
+  if(idx>=0&&box.children[idx])box.children[idx].focus();
+}
+function renderHead(){
+  if(!meta)return;
+  $('rc-target').textContent=meta.target;
+  $('rc-ip').textContent=(meta.ip&&meta.ip!==meta.target?meta.ip+' · ':'')+meta.mode+(meta.name?' · '+meta.name:'');
+  $('rc-status').textContent=meta.status; $('rc-status').className='rc-st '+meta.status;
+  $('rc-step').textContent=meta.current_step?'→ '+meta.current_step:'';
+  var steps=meta.steps||{}, warn=counts.warning||0;
+  var badges=Object.keys(steps).map(function(n){return [n,steps[n].status,counts[n]||0,steps[n].duration_s];});
+  badges.push(['warning',warn?'error':'done',warn,null]);
+  redraw($('rc-badges'),JSON.stringify([badges,filter.type]),function(){
+    return badges.map(function(b){
+      return button('rc-badge '+b[1],b[0]+(b[2]?' '+b[2]:''),filter.type===b[0],toggle('type',b[0]),
+        b[0]==='warning'?warn+' warning':b[1]+(b[3]?' · '+b[3]+' s':''));
+    });
+  });
+  var list=Array.from(ports.keys()).sort(function(a,b){return a-b;});
+  redraw($('rc-ports'),JSON.stringify([list,filter.port]),function(){
+    return list.map(function(p){
+      return button('rc-badge',ports.get(p),filter.port===String(p),toggle('port',String(p)));
+    });
+  });
+  fillSelect($('rc-type'),Object.keys(steps).concat('warning'),filter.type,'Tutti i tipi');
+  fillSelect($('rc-state'),Array.from(states),filter.state,'Tutti gli stati');
+  if(document.activeElement!==$('rc-q'))$('rc-q').value=filter.q;
+}
+function fillSelect(sel,values,value,label){
+  if(value&&values.indexOf(value)<0)values=values.concat(value);
+  var key=values.join('\n');
+  if(sel._key!==key){
+    sel._key=key;
+    var first=el('option',null,label); first.value='';
+    sel.replaceChildren.apply(sel,[first].concat(values.map(function(v){
+      var o=el('option',null,v); o.value=v; return o;})));
+  }
+  sel.value=value;
+}
+function tick(){
+  if(!meta)return;
+  var end=meta.finished_at?Date.parse(meta.finished_at):Date.now()+skew;
+  var s=Math.max(0,Math.floor((end-Date.parse(meta.started_at))/1000)), h=Math.floor(s/3600);
+  var pad=function(n){return String(n).padStart(2,'0');};
+  $('rc-time').textContent=(h?h+':'+pad(Math.floor(s%3600/60)):Math.floor(s/60))+':'+pad(s%60);
+}
+function poll(){
+  fetch(API+'?after='+last,{cache:'no-store'}).then(function(r){
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    var date=Date.parse(r.headers.get('Date')); if(date)skew=date-Date.now();
+    return r.json();
+  }).then(function(d){
+    var progressed=d.last_seq>last;
+    last=d.last_seq; meta=d.meta; $('rc-offline').hidden=true;
+    d.events.forEach(function(e){
+      counts[e.scan_type]=(counts[e.scan_type]||0)+1;
+      if(e.state)states.add(e.state);
+      if(e.port&&(!ports.has(e.port)||e.proto==='tcp'))
+        ports.set(e.port,e.proto&&e.proto!=='tcp'?e.port+'/'+e.proto:String(e.port));
+    });
+    events=events.concat(d.events);
+    renderHead(); tick(); addRows(d.events);
+    // La risposta è limitata: finché arrivano eventi si continua subito.
+    if(progressed&&d.events.length)setTimeout(poll,meta.status==='running'?POLL:0);
+    else if(meta.status==='running')setTimeout(poll,POLL);
+    else clearInterval(clock);
+  }).catch(function(){
+    $('rc-offline').hidden=false; setTimeout(poll,POLL*3);
+  });
+}
+$('rc-type').addEventListener('change',function(){setFilter('type',this.value);});
+$('rc-state').addEventListener('change',function(){setFilter('state',this.value);});
+var typing=null;
+$('rc-q').addEventListener('input',function(){
+  var v=this.value; clearTimeout(typing); typing=setTimeout(function(){setFilter('q',v.trim());},200);
+});
+$('rc-reset').addEventListener('click',function(){
+  KEYS.forEach(function(k){filter[k]='';}); $('rc-q').value=''; setFilter('q','');
+});
+$('rc-more').addEventListener('click',function(){limit+=PAGE;renderEvents();});
+window.addEventListener('popstate',function(){readUrl();renderHead();renderEvents();});
+function offset(){
+  var bar=document.querySelector('.topbar');
+  if(bar)document.documentElement.style.setProperty('--rc-top',bar.offsetHeight+'px');
+}
+window.addEventListener('resize',offset); offset();
+readUrl();
+var clock=setInterval(tick,1000);
+poll();
+})();
+"""
+
+
+def _page_recon_scan(scan_id: str) -> str:
+    body = f"""{_CSS_RECON}<div class="rc-wrap" id="rc-root" data-id="{scan_id}">
+<div class="breadcrumb"><a href="/">Home</a> <span>/</span> <a href="/recon">Recon</a> <span>/</span> #{scan_id}</div>
+<div class="rc-head">
+<div class="rc-title"><b>#{scan_id}</b> <span id="rc-target"></span> <span class="dim" id="rc-ip"></span>
+<span class="rc-st" id="rc-status">…</span> <span id="rc-time"></span> <span class="dim" id="rc-step"></span>
+<span class="rc-st error" id="rc-offline" hidden>SLWeb non raggiungibile, riprovo</span></div>
+<div class="rc-badges" id="rc-badges"></div>
+<div class="rc-filters">
+<select id="rc-type" aria-label="Tipo di scan"></select>
+<select id="rc-state" aria-label="Stato"></select>
+<input type="text" id="rc-q" placeholder="Cerca in titoli, banner, output NSE, share, file…" aria-label="Cerca negli eventi" autocomplete="off" spellcheck="false">
+<button class="btn" type="button" id="rc-reset">Azzera filtri</button>
+<span class="log-ts" id="rc-count"></span>
+</div>
+<div class="rc-ports" id="rc-ports"></div>
+</div>
+<div id="rc-events"></div>
+<p class="rc-empty" id="rc-empty">Caricamento…</p>
+<button class="btn" type="button" id="rc-more" hidden></button>
+</div>
+<script>{_JS_RECON}</script>"""
+    return _base_html(f"Recon #{scan_id}", body, active="recon")
 
 
 def _page_burp() -> str:
@@ -5101,7 +5461,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         import time as _time
         msg = fmt % args
-        if "/api/logs" in msg:
+        if "/api/logs" in msg or "/api/recon/" in msg:
             return
         client = self.client_address[0]
         ts = _time.strftime("%H:%M:%S")
@@ -5241,6 +5601,12 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_html(_page_delivery())
         elif path == "/loot":
             self._send_html(_page_loot())
+        elif path == "/recon":
+            self._serve_recon_list(qs.get("q", [""])[0].strip())
+        elif path.startswith("/recon/"):
+            self._serve_recon(path[7:], parsed.query)
+        elif path.startswith("/api/recon/"):
+            self._api_recon(path[11:], qs)
         elif path == "/subnettools":
             self._send_html(_page_subnettools())
         elif path == "/subnettools/raw":
@@ -6292,6 +6658,75 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
 
         self._send_text(wrapper)
 
+    def _redirect(self, location: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _serve_recon_list(self, query: str) -> None:
+        from lib.recon import scan_path
+        found = scan_path(query)
+        if found is not None:
+            self._redirect(f"/recon/{found.name}")
+        else:
+            self._send_html(_page_recon_list(query))
+
+    def _serve_recon(self, rest: str, query: str) -> None:
+        """/recon/<id> e /recon/<id>/raw/<file>."""
+        from urllib.parse import unquote
+        from lib.recon import scan_path
+        ref, _, tail = rest.partition("/")
+        scan_dir = scan_path(unquote(ref))
+        if scan_dir is None:
+            self.send_error(404, "Scansione non trovata")
+        elif tail.startswith("raw/"):
+            self._serve_recon_raw(scan_dir, unquote(tail[4:]))
+        elif tail:
+            self.send_error(404)
+        elif ref != scan_dir.name:
+            self._redirect(f"/recon/{scan_dir.name}" + (f"?{query}" if query else ""))
+        else:
+            self._send_html(_page_recon_scan(scan_dir.name))
+
+    def _serve_recon_raw(self, scan_dir: Path, name: str) -> None:
+        if not name or "\0" in name or name in (".", "..") or os.path.basename(name) != name:
+            self.send_error(403)
+            return
+        target = scan_dir / "raw" / name
+        if target.is_symlink() or not target.is_file():
+            self.send_error(404, "File non trovato")
+            return
+        try:
+            data = target.read_bytes()
+        except OSError:
+            self.send_error(500)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _api_recon(self, ref: str, qs: dict) -> None:
+        from urllib.parse import unquote
+        from lib.recon import read_events, read_meta, scan_path
+        scan_dir = scan_path(unquote(ref))
+        # meta prima degli eventi: se dice "done", gli eventi sono completi.
+        meta = read_meta(scan_dir) if scan_dir is not None else None
+        if meta is None:
+            self._send_json({"error": "Scansione non trovata"}, status=404)
+            return
+        after = qs.get("after", ["0"])[0]
+        if not re.fullmatch(r"[0-9]{1,15}", after):
+            self._send_json({"error": "after deve essere un intero"}, status=400)
+            return
+        get = lambda key: qs.get(key, [""])[0]  # noqa: E731
+        events, last_seq = read_events(scan_dir, int(after), get("type"), get("port"),
+                                       get("state"), get("q"))
+        self._send_json({"meta": meta, "events": events, "last_seq": last_seq})
+
     def _serve_loot_raw(self, name: str) -> None:
         if ".." in name or "/" in name or "\\" in name:
             self.send_error(403)
@@ -6313,7 +6748,9 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-class _QuietTCPServer(socketserver.TCPServer):
+class _QuietTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    # Un thread per connessione: con uno solo, una connessione inattiva del
+    # browser bloccherebbe il polling della pagina Recon e i download.
     allow_reuse_address = True
     daemon_threads = True
 

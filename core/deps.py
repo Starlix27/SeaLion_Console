@@ -32,6 +32,7 @@ FEATURE_DEPS: dict[str, list[str]] = {
         "nikto",       # web vulnerability scan
         "arjun",       # parameter discovery
         "httrack",     # mirror del sito
+        "smbmap",      # share SMB: permessi, albero, anteprime
         "seclists",    # wordlist per directory/VHost scan
     ],
 }

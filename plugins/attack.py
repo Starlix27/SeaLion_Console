@@ -71,7 +71,7 @@ class ReconPlugin(ConsolePlugin):
         # Scan reale (target presente, non help/info/report): verifica le
         # dipendenze e propone l'installazione di quelle mancanti.
         target = getattr(args, "target", None)
-        if (target and target.lower() not in {"help", "report", "list"}
+        if (target and target.lower() not in {"help", "report", "status", "list"}
                 and not getattr(args, "info", False)):
             from core.deps import ensure_feature_deps
             ensure_feature_deps("recon")
