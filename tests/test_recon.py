@@ -1,6 +1,7 @@
 """Test dell'archivio recon/<id>, dei parser e delle route SLWeb."""
 import json
 import re
+import subprocess
 import sys
 import threading
 import urllib.error
@@ -283,6 +284,7 @@ def web(scan):
         except urllib.error.HTTPError as exc:
             response = exc
         return response.status, response.headers, response.read().decode()
+    get.port = server.server_address[1]
     yield get
     server.shutdown()
     server.server_close()
@@ -317,3 +319,70 @@ def test_list_escapes_target(web, archive):
     recon.allocate_scan_dir("<script>x</script>", "FULL")
     body = web("/recon")[2]
     assert "<script>x</script>" not in body and "&lt;script&gt;x" in body
+
+
+# ── Eliminazione e profilo gentle ──
+
+def test_delete_scan_keeps_number_and_others(archive):
+    first = recon.allocate_scan_dir("a", "FAST")[1]
+    second = recon.allocate_scan_dir("b", "FAST")[1]
+    outside = archive.parent / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("x")
+    (second / "mirror").symlink_to(outside)
+    assert recon.delete_scan("#2") == (True, "0002")
+    assert first.is_dir() and not second.exists() and (outside / "keep").exists()
+    assert not list(archive.glob(".deleted*"))
+    assert recon.allocate_scan_dir("c", "FAST")[0] == "0003"
+
+
+@pytest.mark.parametrize("query", ["", "..", "../0001", "0002", ".", "counter.txt"])
+def test_delete_scan_rejects_other_paths(scan, query):
+    assert not recon.delete_scan(query)[0]
+    assert scan.is_dir()
+
+
+def test_delete_scan_refuses_live_process(scan):
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)",
+                             "--scan-dir", str(scan)])
+    try:
+        ok, message = recon.delete_scan("1")
+        assert not ok and "in corso" in message and scan.is_dir()
+    finally:
+        proc.kill()
+        proc.wait()
+    assert recon.delete_scan("1")[0]  # "running" ma senza processi
+
+
+def test_delete_scan_unknown_processes(scan, monkeypatch):
+    monkeypatch.setattr(recon, "_scan_in_use", lambda path: None)
+    assert not recon.delete_scan("1")[0]
+    recon.finish_scan(scan, "done")
+    assert recon.delete_scan("1")[0]
+
+
+def test_delete_route(web, scan):
+    port = web.port
+
+    def post(body, kind="application/json"):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/recon/delete",
+                                     data=body.encode(), headers={"Content-Type": kind})
+        try:
+            return urllib.request.urlopen(req, timeout=15).status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+    assert post('{"id":"0001"}', "text/plain") == 415
+    for bad in ("x", "[]", "{}"):
+        assert post(bad) == 400
+    for bad in ('{"id":"../0001"}', '{"id":1}', '{"id":"0009"}'):
+        assert post(bad) == 404
+    assert scan.is_dir()
+    assert 'data-id="0001"' in web("/recon")[2] and 'data-next="/recon"' in web("/recon/0001")[2]
+    assert post('{"id":"0001"}') == 200 and not scan.exists()
+
+
+def test_gentle_rejects_noisy_phases():
+    for phase in ("services", "wordlists"):
+        done = subprocess.run(["sh", str(ROOT / "static" / "slrecon.sh"), "127.0.0.1",
+                               "--gentle", "--phase", phase], capture_output=True, text=True)
+        assert done.returncode == 1 and "gentle" in done.stdout

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -332,6 +333,43 @@ def latest_scan(target: str, containing: str = "meta.json") -> Path | None:
         if target in (meta.get("target"), meta.get("name")) and (path / containing).is_file():
             return path
     return None
+
+
+def _scan_in_use(scan_dir: Path) -> bool | None:
+    """True se un processo sta scrivendo nella scansione; None se non si sa."""
+    try:
+        listing = subprocess.run(["ps", "-A", "-ww", "-o", "args="], capture_output=True,
+                                 text=True, errors="replace", timeout=10, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    wanted = f"--scan-dir {scan_dir} "
+    return any(wanted in line + " " for line in listing.splitlines())
+
+
+def delete_scan(query: str) -> tuple[bool, str]:
+    """Elimina recon/<id>/. Il numero non viene riassegnato (counter.txt resta).
+
+    Una scansione "running" senza più processi (PC spento, kill -9) si può
+    eliminare; una davvero in corso no.
+    """
+    scan_dir = scan_path(query)
+    if scan_dir is None:
+        return False, "Scansione non trovata"
+    in_use = _scan_in_use(scan_dir)
+    if in_use is None:
+        in_use = (read_meta(scan_dir) or {}).get("status") == "running"
+    if in_use:
+        return False, f"La scansione #{scan_dir.name} è in corso: fermala con Ctrl+C e riprova"
+    # Prima il cambio di nome: se la rimozione si interrompe, nell'elenco non
+    # resta una scansione a metà.
+    trash = RECON_ROOT / f".deleted-{scan_dir.name}"
+    try:
+        os.rename(scan_dir, trash)
+        shutil.rmtree(trash)
+    except OSError as exc:
+        return False, f"Eliminazione non completata: {exc}"
+    _summary_cache.pop(scan_dir, None)
+    return True, scan_dir.name
 
 
 # ── Stato degli step ─────────────────────────────────────────────────────────
@@ -720,6 +758,27 @@ def _print_recon_info(profile: str, target: str | None, phase: str | None = None
     vhost_domain = "<dominio.htb>" if _is_ip(target) else shown_target
     selected_phase = phase or ("wordlists" if profile == "wordlists" else "all")
 
+    if profile == "gentle":
+        render_explained(
+            "RECON GENTLE — replicare lo scan a mano" + (" (verbose)" if verbose else ""),
+            [f"Target:  \033[96m{shown_target}\033[0m",
+             "Profilo: 1000 porte TCP a ritmo lento, niente login, wordlist o script intrusivi",
+             "Questa modalità è solo informativa: nessun comando viene eseguito."],
+            [("PORTE", [
+                ("Host attivo?", f"nmap -sn {shown_target}"),
+                ("1000 porte, massimo 20 pacchetti al secondo",
+                 f"nmap -Pn -sT --max-rate 20 --max-retries 1 {shown_target}"),
+                ("Versioni con poche sonde, solo sulle porte aperte",
+                 f"nmap -Pn -sV --version-intensity 2 -p <porte_tcp> {shown_target}"),
+                ("Un solo script di lettura per servizio (es. http-title, smb2-security-mode)",
+                 f"nmap -Pn --script <script> --script-timeout 30s -p <porta> {shown_target}"),
+            ]), ("WEB", [
+                ("Header, pagina iniziale, robots.txt, sitemap e file JS collegati",
+                 "curl -sk -m 5 <base>/"),
+            ])],
+            verbose=verbose, essential=("nmap", "curl"))
+        return
+
     if profile == "fast":
         summary = "top 1000 TCP, web base, niente UDP o service follow-up"
     elif profile == "medium":
@@ -992,6 +1051,7 @@ def cmd_recon(args: argparse.Namespace, state=None) -> int:
             "  \033[93mrecon <target> --medium\033[0m     Bilanciata + wordlist completa in shell separata\n"
             "  \033[93mrecon <target> --wordlists\033[0m  Solo dir scan, VHost, wpscan, nikto, arjun\n"
             "  \033[93mrecon <target> --fast\033[0m       Solo top ports + web base\n"
+            "  \033[93mrecon <target> --gentle\033[0m     Poco rumore: ritmo lento, niente login, wordlist o script intrusivi\n"
             "  \033[93mrecon <target> --phase web\033[0m  Solo una fase (ports/web/services/report)\n"
             "  \033[93mrecon <target> --no-ping\033[0m    Salta il ping check (-Pn sui passi nmap)\n"
             "  \033[93mrecon <target> --compare\033[0m    Ripete lo scan TCP con/senza ping e ARP (traffico x3)\n"
@@ -1008,13 +1068,15 @@ def cmd_recon(args: argparse.Namespace, state=None) -> int:
         method = target.lower() if isinstance(target, str) else ""
         info_target = target
         phase = getattr(args, "phase", None)
-        if method in {"fast", "medium", "full", "wordlist", "wordlists"}:
+        if method in {"gentle", "fast", "medium", "full", "wordlist", "wordlists"}:
             profile = "wordlists" if method == "wordlist" else method
             info_target = None
         elif method in {"ports", "web", "services", "report"}:
             profile = "full"
             phase = method
             info_target = None
+        elif getattr(args, "gentle", False):
+            profile = "gentle"
         elif getattr(args, "wordlists", False):
             profile = "wordlists"
             phase = "wordlists"
@@ -1063,6 +1125,10 @@ def cmd_recon(args: argparse.Namespace, state=None) -> int:
     if phase and phase not in RECON_PHASES:
         print(f"  Fase non valida: {phase} (usa: {', '.join(RECON_PHASES)})")
         return 1
+    gentle = getattr(args, "gentle", False)
+    if gentle and phase in {"services", "wordlists"}:
+        print(f"  --gentle non esegue la fase {phase}: usa login di prova o wordlist")
+        return 1
     name = getattr(args, "name", None)
 
     if phase == "report":
@@ -1071,7 +1137,7 @@ def cmd_recon(args: argparse.Namespace, state=None) -> int:
             print(f"  Nessuna scansione salvata per {target}")
             return 1
     else:
-        mode = (phase.upper() if phase else "FAST" if getattr(args, "fast", False)
+        mode = (phase.upper() if phase else "GENTLE" if gentle else "FAST" if getattr(args, "fast", False)
                 else "MEDIUM" if getattr(args, "medium", False) else "FULL")
         try:
             _, scan_dir = allocate_scan_dir(target, mode, name=name)
@@ -1088,6 +1154,8 @@ def cmd_recon(args: argparse.Namespace, state=None) -> int:
         cmd_parts.append("-l")
     if getattr(args, "fast", False):
         cmd_parts.append("--fast")
+    if gentle:
+        cmd_parts.append("--gentle")
     if getattr(args, "medium", False):
         cmd_parts.append("--medium")
     if getattr(args, "no_ping", False):

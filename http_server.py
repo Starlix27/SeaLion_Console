@@ -1019,7 +1019,7 @@ def _discover_tools() -> list[tuple[str, str]]:
 
 def _base_html(title: str, body: str, active: str = "") -> str:
     docs_keys = {"notes", "vuln", "tools"}
-    server_keys = {"static", "delivery", "loot", "logs", "catch"}
+    server_keys = {"static", "delivery", "loot", "recon", "logs", "catch"}
 
     def _drop(label, items, active_key):
         is_active = active_key in {k for _, _, k in items}
@@ -1042,6 +1042,7 @@ def _base_html(title: str, body: str, active: str = "") -> str:
         ("/static/", "Payload", "static"),
         ("/delivery", "Delivery", "delivery"),
         ("/loot/", "Loot", "loot"),
+        ("/recon", "Recon", "recon"),
         ("/catch", "Catch", "catch"),
         ("/logs", "Logs", "logs"),
     ], active)
@@ -1049,8 +1050,6 @@ def _base_html(title: str, body: str, active: str = "") -> str:
     nav_html += f'<a href="/pet"{pet_cls}>Pet</a>'
     burp_cls = ' class="active"' if active == "burp" else ""
     nav_html += f'<a href="/burp"{burp_cls}>BURP</a>'
-    recon_cls = ' class="active"' if active == "recon" else ""
-    nav_html += f'<a href="/recon"{recon_cls}>Recon</a>'
     report_cls = ' class="active"' if active == "report" else ""
     nav_html += f'<a href="/report"{report_cls}>Report</a>'
     st_cls = ' class="active"' if active == "subnettools" else ""
@@ -1319,6 +1318,7 @@ def _page_home() -> str:
     '              <span class="t-line">Reverse shell, upgrade TTY, upload file — comandi pronti da copiare</span>\\n'+
     '  <span class="t-accent">loot</span>        <span class="t-line">File ricevuti dalla vulnbox ({n_loot} file)</span>\\n'+
     '              <span class="t-line">Visualizza, scarica ed elimina i file caricati via curl /upload</span>\\n'+
+    '  <span class="t-accent">recon</span>       <span class="t-line">Scansioni salvate ({n_recon}): risultati per porta, registro, eliminazione</span>\\n'+
     '  <span class="t-accent">logs</span>        <span class="t-line">Log delle richieste HTTP ricevute dal server</span>\\n'+
     '  <span class="t-accent">tunnel</span>      <span class="t-line">Port forwarding via chisel per accedere a servizi interni</span>\\n'+
     '              <span class="t-line">Mappa porte del target nel browser locale (tunnel help)</span>\\n\\n'+
@@ -2278,6 +2278,7 @@ border-bottom:1px solid var(--border);font-size:13px;align-items:start}
 .rc-ev pre{background:var(--code-bg);border:1px solid var(--border);border-radius:4px;padding:8px 10px;
 margin-top:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow-y:auto}
 .rc-tabs{display:flex;gap:6px;margin:8px 0}
+.rc-del{padding:3px 10px;font-size:11px}.rc-tabs .rc-del{margin-left:auto}
 .rc-card{border:1px solid var(--border);border-left:4px solid var(--border);border-radius:6px;
 background:var(--surface);margin:12px 0;padding:14px 16px}
 .rc-card.warn{border-left-color:var(--yellow)}.rc-card.high{border-left-color:var(--red)}
@@ -2298,6 +2299,29 @@ border-top:1px solid var(--border);padding-top:10px;margin:0}
 @media(max-width:768px){.rc-wrap{padding:12px 12px 60px}.rc-head{position:static}
 .rc-ev{grid-template-columns:auto auto 1fr}.rc-ev .ttl{grid-column:1/-1}}
 </style>"""
+
+
+# Usato dall'elenco e dalla pagina della scansione.
+_JS_RECON_DELETE = """<script>
+document.querySelectorAll('.rc-del').forEach(function(b){
+  b.addEventListener('click',function(){
+    if(!confirm('Eliminare la scansione #'+b.dataset.id+' ('+b.dataset.target+')?\\nReport, output e mirror vengono cancellati per sempre.'))return;
+    b.disabled=true;
+    fetch('/api/recon/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:b.dataset.id})})
+    .then(function(r){return r.json();}).then(function(d){
+      if(!d.ok)throw new Error(d.error);
+      if(b.dataset.next)location.href=b.dataset.next;else location.reload();
+    }).catch(function(e){b.disabled=false;alert(e.message);});
+  });
+});
+</script>"""
+
+
+def _recon_delete_button(scan_id: str, target: str, next_url: str = "") -> str:
+    return (f'<button class="btn btn-danger rc-del" type="button" data-id="{html.escape(scan_id)}" '
+            f'data-target="{html.escape(target)}" data-next="{html.escape(next_url)}" '
+            f'aria-label="Elimina la scansione #{html.escape(scan_id)}">Elimina</button>')
 
 
 def _page_recon_list(query: str) -> str:
@@ -2321,10 +2345,11 @@ def _page_recon_list(query: str) -> str:
             f'<td>{closed}/{len(steps)}</td>'
             f'<td>{len(ports)}<span class="log-ts"> {html.escape(shown)}</span></td>'
             f'<td>{scan["warnings"]}</td>'
-            f'<td>{_format_duration(scan.get("started_at"), scan.get("finished_at"))}</td></tr>')
+            f'<td>{_format_duration(scan.get("started_at"), scan.get("finished_at"))}</td>'
+            f'<td>{_recon_delete_button(str(scan["id"]), str(scan.get("target")))}</td></tr>')
     if rows:
         table = f"""<div class="rc-scroll"><table class="log-table"><thead><tr>
-<th>#ID</th><th>Target</th><th>Mode</th><th>Stato</th><th>Step</th><th>Porte aperte</th><th>Warning</th><th>Durata</th>
+<th>#ID</th><th>Target</th><th>Mode</th><th>Stato</th><th>Step</th><th>Porte aperte</th><th>Warning</th><th>Durata</th><th></th>
 </tr></thead><tbody>{rows}</tbody></table></div>"""
     elif query:
         table = f'<p class="rc-empty">Nessuna scansione per “{html.escape(query)}”.</p>'
@@ -2345,7 +2370,7 @@ setInterval(function(){
 <button class="btn btn-primary" type="submit">Cerca</button>
 </form>
 {table}
-</div>{refresh}"""
+</div>{_JS_RECON_DELETE}{refresh}"""
     return _base_html("Recon", body, active="recon")
 
 
@@ -2626,7 +2651,7 @@ poll();
 """
 
 
-def _page_recon_scan(scan_id: str) -> str:
+def _page_recon_scan(scan_id: str, target: str) -> str:
     body = f"""{_CSS_RECON}<div class="rc-wrap" id="rc-root" data-id="{scan_id}">
 <div class="breadcrumb"><a href="/">Home</a> <span>/</span> <a href="/recon">Recon</a> <span>/</span> #{scan_id}</div>
 <div class="rc-head">
@@ -2634,7 +2659,8 @@ def _page_recon_scan(scan_id: str) -> str:
 <span class="rc-st" id="rc-status">…</span> <span id="rc-time"></span> <span class="dim" id="rc-step"></span>
 <span class="rc-st error" id="rc-offline" hidden>SLWeb non raggiungibile, riprovo</span></div>
 <div class="rc-tabs"><button class="rc-badge" type="button" id="rc-tab-ports">Porte e servizi</button>
-<button class="rc-badge" type="button" id="rc-tab-log">Registro eventi</button></div>
+<button class="rc-badge" type="button" id="rc-tab-log">Registro eventi</button>
+{_recon_delete_button(scan_id, target, "/recon")}</div>
 </div>
 <div id="rc-cards"></div>
 <div id="rc-log" hidden>
@@ -2652,7 +2678,7 @@ def _page_recon_scan(scan_id: str) -> str:
 <button class="btn" type="button" id="rc-more" hidden></button>
 </div>
 </div>
-<script>{_JS_RECON}</script>"""
+<script>{_JS_RECON}</script>{_JS_RECON_DELETE}"""
     return _base_html(f"Recon #{scan_id}", body, active="recon")
 
 
@@ -5996,6 +6022,8 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
             self._api_burp_generate()
         elif path == "/api/burp/estimate":
             self._api_burp_estimate()
+        elif path == "/api/recon/delete":
+            self._api_recon_delete()
         elif path == "/api/report/new":
             self._api_report_new()
         elif path == "/api/report/build":
@@ -6832,7 +6860,7 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _serve_recon(self, rest: str, query: str) -> None:
         """/recon/<id> e /recon/<id>/raw/<file>."""
-        from lib.recon import scan_path
+        from lib.recon import read_meta, scan_path
         ref, _, tail = rest.partition("/")
         scan_dir = scan_path(unquote(ref))
         if scan_dir is None:
@@ -6844,7 +6872,8 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         elif ref != scan_dir.name:
             self._redirect(f"/recon/{scan_dir.name}" + (f"?{query}" if query else ""))
         else:
-            self._send_html(_page_recon_scan(scan_dir.name))
+            meta = read_meta(scan_dir) or {}
+            self._send_html(_page_recon_scan(scan_dir.name, str(meta.get("target") or "")))
 
     def _serve_recon_raw(self, scan_dir: Path, name: str) -> None:
         if not name or "\0" in name or name in (".", "..") or os.path.basename(name) != name:
@@ -6865,6 +6894,25 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _api_recon_delete(self) -> None:
+        # Un altro sito aperto nel browser non può inviare application/json
+        # senza un preflight, che qui non viene mai accettato.
+        if self.headers.get_content_type() != "application/json":
+            self._send_json({"ok": False, "error": "Richiesto application/json"}, status=415)
+            return
+        try:
+            scan_id = json.loads(self._read_body())["id"]
+        except (ValueError, KeyError, TypeError):
+            self._send_json({"ok": False, "error": "JSON non valido"}, status=400)
+            return
+        from lib.recon import delete_scan, scan_path
+        if not isinstance(scan_id, str) or scan_path(scan_id) is None:
+            self._send_json({"ok": False, "error": "Scansione non trovata"}, status=404)
+            return
+        ok, message = delete_scan(scan_id)
+        self._send_json({"ok": True} if ok else {"ok": False, "error": message},
+                        status=200 if ok else 409)
 
     def _api_recon(self, ref: str, qs: dict) -> None:
         from lib.recon import read_events, read_meta, scan_path

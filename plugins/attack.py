@@ -62,6 +62,7 @@ class ReconPlugin(ConsolePlugin):
         p.add_argument("-v", "--verbose", dest="verbose", action="store_true", default=False)
         p.add_argument("--fast", action="store_true", default=False)
         p.add_argument("--medium", action="store_true", default=False)
+        p.add_argument("--gentle", action="store_true", default=False)
         p.add_argument("--wordlists", action="store_true", default=False)
         p.add_argument("--phase", default=None)
         p.add_argument("--no-ping", action="store_true", default=False)

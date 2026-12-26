@@ -334,12 +334,17 @@ slconsole> passfind
 slconsole> recon 10.10.11.42                 # Profilo Full
 slconsole> recon 10.10.11.42 --medium        # Profilo bilanciato
 slconsole> recon 10.10.11.42 --fast          # Top port e controlli web essenziali
+slconsole> recon 10.10.11.42 --gentle        # Poco rumore: ritmo lento, niente login o wordlist
 slconsole> recon 10.10.11.42 --wordlists     # Directory, VHost, WordPress e parametri
 slconsole> recon 10.10.11.42 --phase web     # Solo una fase
 slconsole> recon status                      # Elenca le scansioni salvate
 slconsole> recon report 12                   # Rilegge un report (12, #12, 0012 o target)
 slconsole> recon medium -i                    # Mostra il piano senza eseguirlo
 ```
+
+`--gentle` prova 1000 porte TCP a massimo 20 pacchetti al secondo, poi legge versioni, titolo, header e
+informazioni che i servizi dichiarano da soli. Non fa login (nemmeno anonimi), wordlist, UDP, `wafw00f` o
+script intrusivi. Riduce il rumore, ma un IDS può comunque rilevarlo.
 
 ### Archivio delle scansioni
 
@@ -367,6 +372,9 @@ Con `serve on` le scansioni sono consultabili in tempo reale da SLWeb:
 | `/recon/<id>?view=log` | Registro eventi, filtrabile: `?type=smb&port=445&state=share&q=password` |
 | `/api/recon/<id>?after=<seq>` | Stessi eventi in JSON, con gli stessi filtri |
 | `/recon/<id>/raw/<file>` | File grezzo come testo |
+
+Il pulsante **Elimina** cancella la cartella `recon/<id>/`. Una scansione in corso va prima fermata; il suo
+numero non viene riutilizzato e i report già caricati in `loot/` restano.
 
 La fase SMB prova una null session e poi `guest`; con delle credenziali usa quelle:
 

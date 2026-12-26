@@ -8,6 +8,7 @@
 #   -s           Silent — no terminal output
 #   -L <ip>      SeaLion server IP
 #   --fast       Quick scan (top ports + basic web)
+#   --gentle     Low-noise scan (slow rate, no logins, no intrusive checks)
 #   --phase <p>  Run single phase: ports, web, services, report
 #   --no-ping    Force -Pn on all nmap scans
 #   -h           Help
@@ -92,6 +93,7 @@ SILENT=0
 LHOST="${LHOST:-}"
 FAST=0
 MEDIUM=0
+GENTLE=0
 PHASE=""
 NO_PING=0
 COMPARE=0
@@ -249,6 +251,9 @@ Options:
   -L <ip>       SeaLion server IP (auto-detected if omitted)
   --fast        Quick scan: top 1000 ports + basic web enum
   --medium      Balanced scan: top 10000 ports, smaller wordlists, shorter checks
+  --gentle      Low-noise scan: top 1000 TCP ports at 20 packets/s, light version
+                detection, few read-only scripts, basic web. No logins,
+                wordlists, vulnerability checks or UDP. Not invisible to an IDS
   --phase <p>   Run single phase: ports, web, services, report
   --name <n>    Label for the scan (default: target)
   --no-ping     Force -Pn on nmap (skip host discovery)
@@ -292,6 +297,7 @@ while [ $# -gt 0 ]; do
     -L) shift; LHOST="$1"; shift ;;
     --fast) FAST=1; shift ;;
     --medium) MEDIUM=1; shift ;;
+    --gentle) GENTLE=1; shift ;;
     --no-ping) NO_PING=1; shift ;;
     --compare) COMPARE=1; shift ;;
     --phase) shift; PHASE="$1"; shift ;;
@@ -319,6 +325,14 @@ if [ -z "$TARGET" ]; then
   echo "Usage: slrecon.sh <target> [OPTIONS]"
   echo "Run slrecon.sh -h for help"
   exit 1
+fi
+
+# --gentle è --fast senza le parti rumorose; prevale sugli altri profili.
+if [ "$GENTLE" -eq 1 ]; then
+  FAST=1; MEDIUM=0; COMPARE=0
+  case "$PHASE" in
+    services|wordlists) echo "--gentle does not run the '$PHASE' phase (logins/wordlists)"; exit 1 ;;
+  esac
 fi
 
 # ── Target type ──────────────────────────────────────────────
@@ -446,7 +460,7 @@ _prepare_privileges() {
     return
   fi
   if [ "$FAST" -eq 1 ]; then
-    info "FAST profile: root not requested (TCP connect scan)"
+    info "$([ "$GENTLE" -eq 1 ] && echo GENTLE || echo FAST) profile: root not requested (TCP connect scan)"
     return
   fi
   if ! _has sudo; then
@@ -1020,7 +1034,7 @@ emit_raw "${B}║${G}              SeaLion Toolkit                 ${B}║${N}"
 emit_raw "${B}╚══════════════════════════════════════════════╝${N}"
 emit_raw ""
 info "Target: $TARGET"
-info "Mode: $([ "$FAST" -eq 1 ] && echo 'FAST' || { [ "$MEDIUM" -eq 1 ] && echo 'MEDIUM' || echo 'FULL'; })"
+info "Mode: $([ "$GENTLE" -eq 1 ] && echo 'GENTLE' || { [ "$FAST" -eq 1 ] && echo 'FAST'; } || { [ "$MEDIUM" -eq 1 ] && echo 'MEDIUM' || echo 'FULL'; })"
 [ -n "$PHASE" ] && info "Phase: $PHASE"
 [ "$SAVE" -eq 1 ] && info "Output: $OUTDIR/"
 emit_raw ""
@@ -1086,7 +1100,9 @@ _discover_host() {
 # --fast: solo le 1000 porte più comuni, al posto di tcp_full.
 _scan_tcp_top() {
   section "TCP SCAN — default 1000 ports"
-  _nmap_profile tcp_normal - $NMAP_BASE "$_tcp_mode"
+  _rate=""
+  [ "$GENTLE" -eq 1 ] && _rate="--max-rate 20 --max-retries 1"
+  _nmap_profile tcp_normal - $NMAP_BASE "$_tcp_mode" $_rate
   PORTS_NORMAL="$NMAP_OPEN"
 }
 
@@ -1141,9 +1157,10 @@ _scan_services() {
   section "SERVICE DETECTION"
   info "Version detection on: $OPEN_TCP_PORTS"
   SERVICES_FILE="$OUTDIR/service_version.txt"
-  _sv_os=""
+  _sv_os=""; _sv_level=5
+  [ "$GENTLE" -eq 1 ] && _sv_level=2
   [ "$FAST" -eq 0 ] && [ "$SUDO_READY" -eq 1 ] && _sv_os="-O --osscan-guess"
-  _nmap_profile service_version - $NMAP_BASE -sV --version-intensity 5 $_sv_os -p "$OPEN_TCP_PORTS"
+  _nmap_profile service_version - $NMAP_BASE -sV --version-intensity "$_sv_level" $_sv_os -p "$OPEN_TCP_PORTS"
   # Il sistema operativo arriva dalla stessa esecuzione di -sV.
   [ -n "$_sv_os" ] && _helper nmap "$SCAN_DIR" os_detect "$OUTDIR/service_version.xml" "$_np_rc"
   # Il riepilogo e la scelta delle porte web leggono la tabella ricavata
@@ -1229,6 +1246,7 @@ _nse_run() {
 # quelli di verifica (intrusivi). Le altre porte condividono nse_other.xml.
 _scan_nse() {
   section "NSE SCRIPTS"
+  if [ "$GENTLE" -eq 1 ]; then _scan_nse_gentle; return; fi
   EV_TYPE="nse"
   _step nse running
   _nse_http=",$( [ -n "$SERVICES_FILE" ] && _http_ports_from "$SERVICES_FILE" | tr ' ' ','),"
@@ -1291,6 +1309,36 @@ _scan_nse() {
   EV_PORT=""
 }
 
+# --gentle: solo script che leggono ciò che il servizio dichiara da sé, senza
+# login (ftp-anon e ftp-syst entrano come anonymous) né categorie intere.
+_scan_nse_gentle() {
+  EV_TYPE="nse"
+  _step nse running
+  _nse_http=",$( [ -n "$SERVICES_FILE" ] && _http_ports_from "$SERVICES_FILE" | tr ' ' ','),"
+  for _p in $(echo "$OPEN_TCP_PORTS" | tr ',' ' '); do
+    case "$_p" in
+      25|587)  _safe="smtp-commands" ;;
+      465)     _safe="smtp-commands,ssl-cert" ;;
+      110)     _safe="pop3-capabilities" ;;
+      995)     _safe="pop3-capabilities,ssl-cert" ;;
+      143)     _safe="imap-capabilities" ;;
+      993)     _safe="imap-capabilities,ssl-cert" ;;
+      111)     _safe="rpcinfo" ;;
+      445)     _safe="smb2-security-mode" ;;
+      389|636) _safe="ldap-rootdse" ;;
+      3306)    _safe="mysql-info" ;;
+      3389)    _safe="rdp-ntlm-info" ;;
+      *)
+        case "$_nse_http" in *",$_p,"*) ;; *) continue ;; esac
+        _safe="http-title"
+        [ "$(_web_proto "$_p")" = "https" ] && _safe="$_safe,ssl-cert" ;;
+    esac
+    _nse_run "nse_$_p" "$_p" tcp "$_safe"
+  done
+  _step nse done
+  EV_PORT=""
+}
+
 # ══════════════════════════════════════════════════════════════
 #              PHASE 2 — WEB ENUMERATION
 # ══════════════════════════════════════════════════════════════
@@ -1327,7 +1375,9 @@ phase_web() {
     section "WEB — $_base"
 
     # ── WAF detection ──
-    if _has wafw00f; then
+    if [ "$GENTLE" -eq 1 ]; then
+      info "WAF detection skipped (--gentle: wafw00f sends attack payloads)"
+    elif _has wafw00f; then
       info "WAF detection..."
       _waf=$(timeout -k 5s 20s wafw00f "$_base" 2>&1)
       _waf_status=$?
@@ -1388,11 +1438,11 @@ phase_web() {
       hi "Empty root page on :$_hp (Content-Length: 0) — checking redirect, headers and common files"
       _ev web tcp "$_hp" empty-root "GET / vuota su :$_hp (HTTP $_get_code, Content-Length: 0)" \
         "location=$_location" "product=$_server" "powered_by=$_powered" "status=$_get_code"
-      _probe_common_files
+      [ "$GENTLE" -eq 1 ] || _probe_common_files
     fi
 
     # ── SSL/TLS check ──
-    if [ -s "$OUTDIR/nse_${_hp}.txt" ]; then
+    if [ "$GENTLE" -eq 1 ] || [ -s "$OUTDIR/nse_${_hp}.txt" ]; then
       :  # certificato e cipher già letti dagli script NSE
     elif [ "$_proto" = "https" ] || [ "$_hp" = "443" ]; then
       if _has nmap; then
@@ -1457,7 +1507,7 @@ phase_web() {
             _run_logged "WPScan on :$_hp" "${OUTDIR:+$OUTDIR/wpscan_${_hp}.txt}" \
               timeout -k 5s 60s wpscan --url "$_base" --enumerate "$_wp_enum" --no-banner
           elif [ "$FAST" -eq 1 ]; then
-            info "wpscan skipped (--fast)"
+            info "wpscan skipped in this profile"
           else
             warn "wpscan not installed — install for WordPress enum"
             _rec "[WARN] WordPress follow-up skipped on :$_hp (wpscan missing)"
@@ -1509,8 +1559,10 @@ phase_web() {
     fi
 
     # ── Backup file probe ──
-    emit_raw "\n${W}--- Backup file probe ---${N}"
-    for _bpath in index.php index.html config.php wp-config.php .htaccess web.config; do
+    _bpaths="index.php index.html config.php wp-config.php .htaccess web.config"
+    [ "$GENTLE" -eq 1 ] && _bpaths=""
+    [ -n "$_bpaths" ] && emit_raw "\n${W}--- Backup file probe ---${N}"
+    for _bpath in $_bpaths; do
       for _bext in .bak .old .save "~" .swp .orig .dist .txt .zip; do
         _burl="$_base/${_bpath}${_bext}"
         _bcode=$(curl -sk -o /dev/null -w '%{http_code}' -m 3 "$_burl" 2>/dev/null) || true
@@ -2892,7 +2944,11 @@ phase_report() {
     fi
   fi
 
-  if [ "$FAST" -eq 1 ]; then
+  if [ "$GENTLE" -eq 1 ]; then
+    emit_raw "${C}  ► GENTLE completata — controlla solo 1000 porte. Per approfondire (più rumore):${N}"
+    emit_raw "${W}    recon $TARGET --fast${N}"
+    _has_next=1
+  elif [ "$FAST" -eq 1 ]; then
     emit_raw "${C}  ► FAST completata — per una copertura bilanciata:${N}"
     emit_raw "${W}    recon $TARGET --medium${N}"
     _has_next=1
