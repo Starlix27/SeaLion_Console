@@ -1019,7 +1019,7 @@ def _discover_tools() -> list[tuple[str, str]]:
 
 def _base_html(title: str, body: str, active: str = "") -> str:
     docs_keys = {"notes", "vuln", "tools"}
-    server_keys = {"static", "delivery", "loot", "recon", "logs", "catch"}
+    server_keys = {"static", "delivery", "loot", "recon", "bloodhound", "logs", "catch"}
 
     def _drop(label, items, active_key):
         is_active = active_key in {k for _, _, k in items}
@@ -1043,6 +1043,7 @@ def _base_html(title: str, body: str, active: str = "") -> str:
         ("/delivery", "Delivery", "delivery"),
         ("/loot/", "Loot", "loot"),
         ("/recon", "Recon", "recon"),
+        ("/bloodhound", "BloodHound", "bloodhound"),
         ("/catch", "Catch", "catch"),
         ("/logs", "Logs", "logs"),
     ], active)
@@ -1239,6 +1240,7 @@ def _page_home() -> str:
       <li><a href="/delivery">Delivery</a><span class="cnt">payload &amp; curl</span></li>
       <li><a href="/loot/">Loot</a><span class="cnt">{n_loot} file</span></li>
       <li><a href="/recon">Recon</a><span class="cnt">{n_recon} scan</span></li>
+      <li><a href="/bloodhound">BloodHound</a><span class="cnt">grafi AD</span></li>
       <li><a href="/catch">Catch</a><span class="cnt">OOB listeners</span></li>
       <li><a href="/logs">Logs</a><span class="cnt">server logs</span></li>
     </ul>
@@ -1287,6 +1289,7 @@ def _page_home() -> str:
     {{name:'payload',label:'Payload',cnt:'{n_static} file',href:'/static/'}},
     {{name:'loot',label:'Loot',cnt:'{n_loot} file',href:'/loot/'}},
     {{name:'recon',label:'Recon',cnt:'{n_recon} scan',href:'/recon'}},
+    {{name:'bloodhound',label:'BloodHound',cnt:'grafi AD',href:'/bloodhound'}},
     {{name:'delivery',label:'Delivery',cnt:'payload & curl',href:'/delivery'}},
     {{name:'catch',label:'Catch',cnt:'OOB listeners',href:'/catch'}},
     {{name:'logs',label:'Logs',cnt:'server logs',href:'/logs'}},
@@ -1319,6 +1322,7 @@ def _page_home() -> str:
     '  <span class="t-accent">loot</span>        <span class="t-line">File ricevuti dalla vulnbox ({n_loot} file)</span>\\n'+
     '              <span class="t-line">Visualizza, scarica ed elimina i file caricati via curl /upload</span>\\n'+
     '  <span class="t-accent">recon</span>       <span class="t-line">Scansioni salvate ({n_recon}): risultati per porta, registro, eliminazione</span>\\n'+
+    '  <span class="t-accent">bloodhound</span>  <span class="t-line">Grafo dei dati di bloodhound-python: permessi e percorsi verso Domain Admins</span>\\n'+
     '  <span class="t-accent">logs</span>        <span class="t-line">Log delle richieste HTTP ricevute dal server</span>\\n'+
     '  <span class="t-accent">tunnel</span>      <span class="t-line">Port forwarding via chisel per accedere a servizi interni</span>\\n'+
     '              <span class="t-line">Mappa porte del target nel browser locale (tunnel help)</span>\\n\\n'+
@@ -5599,13 +5603,18 @@ def get_web_url() -> str | None:
 
 
 def _parse_multipart_file(body: bytes, content_type: str) -> tuple[str, bytes] | None:
-    """Nome e contenuto del campo "file" di un form multipart, o None.
+    """Nome e contenuto del primo campo "file" di un form multipart, o None."""
+    return next(_multipart_files(body, content_type), None)
+
+
+def _multipart_files(body: bytes, content_type: str):
+    """Genera (nome, contenuto) per ogni campo "file" di un form multipart.
 
     Sostituisce il modulo cgi, rimosso da Python 3.13.
     """
     match = re.search(r'boundary=(?:"([^"]+)"|([^;\s]+))', content_type, re.I)
     if not match:
-        return None
+        return
     delimiter = b"\r\n--" + (match.group(1) or match.group(2)).encode("latin-1", "replace")
     # Il primo delimitatore non è preceduto da CRLF: lo si aggiunge.
     for part in (b"\r\n" + body).split(delimiter)[1:]:
@@ -5619,8 +5628,7 @@ def _parse_multipart_file(body: bytes, content_type: str) -> tuple[str, bytes] |
         filename = re.search(r'filename="((?:\\.|[^"\\])*)"', head_text, re.I)
         if name and name.group(1) == "file" and filename and filename.group(1):
             clean = re.sub(r'\\(["\\])', r"\1", filename.group(1))
-            return clean.replace("%22", '"'), data
-    return None
+            yield clean.replace("%22", '"'), data
 
 
 def _content_disposition(kind: str, name: str) -> str:
@@ -5794,6 +5802,14 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_html(_page_delivery())
         elif path == "/loot":
             self._send_html(_page_loot())
+        elif path == "/bloodhound":
+            from lib.bloodhound import list_collections
+            from lib.bloodhound_web import page_list
+            self._send_html(_base_html("BloodHound", page_list(list_collections()), active="bloodhound"))
+        elif path.startswith("/bloodhound/"):
+            self._serve_bloodhound(path[12:])
+        elif path.startswith("/api/bloodhound/"):
+            self._api_bloodhound(path[16:], qs)
         elif path == "/recon":
             self._serve_recon_list(qs.get("q", [""])[0].strip())
         elif path.startswith("/recon/"):
@@ -6022,6 +6038,10 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
             self._api_burp_generate()
         elif path == "/api/burp/estimate":
             self._api_burp_estimate()
+        elif path == "/api/bloodhound/upload":
+            self._api_bloodhound_upload()
+        elif path == "/api/bloodhound/delete":
+            self._api_bloodhound_delete()
         elif path == "/api/recon/delete":
             self._api_recon_delete()
         elif path == "/api/report/new":
@@ -6894,6 +6914,93 @@ class SlRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _serve_bloodhound(self, ref: str) -> None:
+        from lib.bloodhound import collection_path, read_meta
+        from lib.bloodhound_web import page_graph
+        path = collection_path(ref)
+        meta = read_meta(path) if path else None
+        if meta is None:
+            self.send_error(404, "Raccolta non trovata")
+            return
+        self._send_html(_base_html(f"BloodHound #{ref}", page_graph(meta), active="bloodhound"))
+
+    def _api_bloodhound(self, rest: str, qs: dict) -> None:
+        from lib.bloodhound import collection_path, explain, load_graph, read_meta
+        ref, _, action = rest.partition("/")
+        path = collection_path(ref)
+        if path is None:
+            self._send_json({"error": "Raccolta non trovata"}, status=404)
+            return
+        try:
+            graph = load_graph(path)
+        except (OSError, ValueError, KeyError):
+            self._send_json({"error": "Raccolta non leggibile: caricala di nuovo"}, status=500)
+            return
+        get = lambda key: qs.get(key, [""])[0]  # noqa: E731
+        if action == "":
+            meta = read_meta(path) or {}
+            self._send_json({"goals": graph.goals(), "findings": graph.findings(),
+                             "adcs": "CertTemplate" in meta.get("counts", {})})
+            return
+        if action == "search":
+            self._send_json({"results": graph.search(get("q"))})
+            return
+        wanted = {"node": ["node"], "edge": ["from", "to"],
+                  "graph": ["node"] + (["to"] if get("to") else [])}.get(action)
+        if wanted is None or any(get(key) not in graph.nodes for key in wanted):
+            self._send_json({"error": "Oggetto non presente in questa raccolta"}, status=404)
+        elif action == "node":
+            self._send_json(graph.detail(get("node")))
+        elif action == "edge":
+            self._send_json({"rights": explain(graph, get("from"), get("to"))})
+        elif get("mode") == "path":
+            goal = get("to")
+            self._send_json({**graph.paths(get("node"), goal),
+                             "goal": graph.brief(goal) if goal else None})
+        else:
+            view = {"inbound": graph.inbound, "direct": graph.direct}.get(get("mode"), graph.reach)
+            self._send_json(view(get("node")))
+
+    def _api_bloodhound_upload(self) -> None:
+        from lib.bloodhound import MAX_UPLOAD, ImportFailed, save_collection
+        if _int_param({"n": [self.headers.get("Content-Length", "")]}, "n") > MAX_UPLOAD:
+            self.close_connection = True
+            self._send_json({"ok": False, "error": "File troppo grandi (massimo 256 MB)"}, status=413)
+            return
+        files = list(_multipart_files(self._read_body(), self.headers.get("Content-Type", "")))
+        if not files:
+            self._send_json({"ok": False, "error": "Nessun file ricevuto"}, status=400)
+            return
+        try:
+            meta = save_collection(files)
+        except ImportFailed as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+        except OSError as exc:
+            self._send_json({"ok": False, "error": f"Salvataggio non riuscito: {exc}"}, status=500)
+            return
+        host = self.headers.get("Host", "")
+        self._send_json({"ok": True, "id": meta["id"], "domains": meta["domains"],
+                         "url": f"http://{host}/bloodhound/{meta['id']}"})
+
+    def _api_bloodhound_delete(self) -> None:
+        # Come per /api/recon/delete: niente richieste da altri siti.
+        if self.headers.get_content_type() != "application/json":
+            self._send_json({"ok": False, "error": "Richiesto application/json"}, status=415)
+            return
+        from lib.bloodhound import delete_collection
+        try:
+            ref = json.loads(self._read_body())["id"]
+            found = isinstance(ref, str) and delete_collection(ref)
+        except (ValueError, KeyError, TypeError):
+            self._send_json({"ok": False, "error": "JSON non valido"}, status=400)
+            return
+        except OSError as exc:
+            self._send_json({"ok": False, "error": f"Eliminazione non completata: {exc}"}, status=500)
+            return
+        self._send_json({"ok": True} if found else {"ok": False, "error": "Raccolta non trovata"},
+                        status=200 if found else 404)
 
     def _api_recon_delete(self) -> None:
         # Un altro sito aperto nel browser non può inviare application/json

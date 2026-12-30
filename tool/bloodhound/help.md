@@ -14,6 +14,10 @@ bloodhound-python -u utente -p 'password' -d dominio.loc -ns DC_IP -c All --zip
 .\SharpHound.exe --CollectionMethods All --Domain dominio.loc --ExcludeDCs
 ```
 
+## Analisi rapida in SeaLion (senza installare BloodHound)
+
+Con `serve on` apri `/bloodhound` (menu Server), carica lo zip e cerca il tuo utente.
+
 ## Analisi (BloodHound CE)
 
 ```bash

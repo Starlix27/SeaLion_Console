@@ -707,7 +707,7 @@ def _write(path: Path, content: str) -> None:
 # Main build
 # ---------------------------------------------------------------------------
 # Dati di sessione: mai pubblicati nel sito statico.
-RUNTIME_DIRS = ("loot", "recon", "reports")
+RUNTIME_DIRS = ("loot", "recon", "reports", "bloodhound")
 
 
 def _assert_no_runtime_data(out: Path) -> None:

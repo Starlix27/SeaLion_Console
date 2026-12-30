@@ -385,6 +385,18 @@ export SLRECON_SMB_USER=mario SLRECON_SMB_PASS='...' SLRECON_SMB_DOMAIN=CORP
 Gli scan SYN, UDP, ACK e il rilevamento OS richiedono root: senza, `recon` usa `-sT` e salta gli altri.
 Le cartelle `recon/` e `loot/` contengono dati dei target: sono escluse da git e dalla build statica.
 
+### Grafo di BloodHound
+
+`/bloodhound` (menu **Server**) mostra come grafo i dati di `bloodhound-python`, `bloodhound-ce-python` e SharpHound,
+senza installare BloodHound:
+
+1. compila dominio, utente, password e IP: la pagina prepara il comando `bloodhound-python` (nulla viene inviato al server);
+2. carica lo zip o i `.json`, dalla pagina o con il comando `curl` indicato;
+3. cerca il tuo utente per vedere che cosa controlla, il percorso verso Domain Admins, chi lo controlla.
+
+Un clic su una freccia spiega il permesso e mostra i comandi per sfruttarlo. Le raccolte sono in `bloodhound/<id>/`,
+esclusa da git. I percorsi ADCS (certificati) non vengono calcolati: usa `certipy find -vulnerable`.
+
 `reconfind` parte invece da una porta, un servizio, una tecnologia o un'attività e propone tool, cheatsheet e comandi pronti:
 
 ```bash
